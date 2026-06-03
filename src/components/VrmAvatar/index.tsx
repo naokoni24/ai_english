@@ -22,8 +22,8 @@ interface VrmAvatarProps {
   size?: number;
 }
 
-const AVATAR_HEIGHT = 380;
-const HEAD_TARGET_Y = 1.18;
+const AVATAR_HEIGHT = 480;
+const HEAD_TARGET_Y = 0.85;
 const VRM_MODEL_PATH = "/avatar/hedgehog.vrm";
 const FRONT_ROTATION_Y = Math.PI;
 const EMOTION_MAP: Record<Emotion, Record<string, number>> = {
@@ -135,7 +135,7 @@ export function VrmAvatar({
     let previousFrameTime = performance.now();
     const startedAt = previousFrameTime;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 20);
+    const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 20);
     const renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
@@ -151,8 +151,8 @@ export function VrmAvatar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
-    camera.position.set(0, 0.9, 4.5);
-    camera.lookAt(0, 0.6, 0);
+    camera.position.set(0, 0.7, 2.8);
+    camera.lookAt(0, 0.5, 0);
     directionalLight.position.set(1, 2, 1);
     fillLight.position.set(-1, 1, 2);
     scene.add(ambientLight, directionalLight, fillLight);
@@ -699,7 +699,7 @@ function fitVrmToCamera(vrm: VRM) {
 
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  const targetHeight = 2.55;
+  const targetHeight = 1.8;
   const scale = size.y > 0 ? targetHeight / size.y : 1;
 
   model.scale.setScalar(scale);
