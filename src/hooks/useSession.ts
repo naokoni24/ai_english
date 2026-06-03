@@ -226,7 +226,8 @@ export function useSession(
           audioUrl = null;
           setIsSpeaking(false);
         });
-      } catch {
+      } catch (ttsError) {
+        console.error("[TTS] playback failed, falling back to speechSynthesis:", ttsError);
         if (audioUrl) {
           URL.revokeObjectURL(audioUrl);
         }
@@ -240,7 +241,19 @@ export function useSession(
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = "en-US";
         utterance.rate = 0.75;
-        utterance.pitch = 1.1;
+        utterance.pitch = 1.4; // 高めに設定して女性声に近づける
+        // 女性声を優先して選択
+        const voices = window.speechSynthesis.getVoices();
+        const femaleVoice = voices.find(v =>
+          v.lang.startsWith("en") && (
+            v.name.toLowerCase().includes("female") ||
+            v.name.toLowerCase().includes("samantha") ||
+            v.name.toLowerCase().includes("victoria") ||
+            v.name.toLowerCase().includes("karen") ||
+            v.name.toLowerCase().includes("woman")
+          )
+        ) ?? voices.find(v => v.lang.startsWith("en"));
+        if (femaleVoice) utterance.voice = femaleVoice;
         await new Promise<void>((resolve) => {
           utterance.onend = () => {
             setIsSpeaking(false);
