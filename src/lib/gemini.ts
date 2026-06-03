@@ -143,7 +143,7 @@ function parseGeminiResponse(text: string, phase: Phase): GeminiResponse {
     }
 
     const response: GeminiResponse = {
-      reply: parsed.reply,
+      reply: makeReplyAnswerable(parsed.reply, phase, parsed.phase_complete),
       hint_ja: parsed.hint_ja,
       emotion: parsed.emotion,
       phase_complete: parsed.phase_complete,
@@ -162,31 +162,31 @@ function parseGeminiResponse(text: string, phase: Phase): GeminiResponse {
 function getFallbackResponse(phase: Phase): GeminiResponse {
   const responses: Record<Phase, GeminiResponse> = {
     greeting: {
-      reply: "Nice! How are you today?",
+      reply: "Nice! How are you today? Say: I'm happy.",
       hint_ja: "今日はどんな気分かな？ happy / good / sleepy などで答えてみよう。",
       emotion: "happy",
       phase_complete: false,
     },
     smalltalk: {
-      reply: "Nice! What food do you like?",
+      reply: "Nice! What food do you like? Say: I like pizza.",
       hint_ja: "好きな食べ物を英語で言ってみよう。例: I like pizza.",
       emotion: "happy",
       phase_complete: false,
     },
     word_practice: {
-      reply: "Let's practice one word. Repeat after me: cat.",
+      reply: "Let's practice one word. Repeat: cat.",
       hint_ja: "cat は「ねこ」だよ。まねして言ってみよう。",
       emotion: "encouraging",
       phase_complete: false,
     },
     lesson: {
-      reply: "Let's make a sentence. Say, I like cats.",
+      reply: "Let's make a sentence. Say: I like cats.",
       hint_ja: "I like cats. は「ねこが好きです。」だよ。",
       emotion: "encouraging",
       phase_complete: false,
     },
     goodbye: {
-      reply: "Great job today! What word did you learn?",
+      reply: "Great job today! Say one word: cat.",
       hint_ja: "今日覚えた英単語をひとつ言ってみよう。",
       emotion: "celebrating",
       phase_complete: false,
@@ -194,6 +194,44 @@ function getFallbackResponse(phase: Phase): GeminiResponse {
   };
 
   return responses[phase];
+}
+
+function makeReplyAnswerable(
+  reply: string,
+  phase: Phase,
+  phaseComplete: boolean,
+) {
+  if (phase === "goodbye" && phaseComplete) {
+    return reply;
+  }
+
+  if (hasAnswerCue(reply)) {
+    return reply;
+  }
+
+  const prompts: Record<Phase, string> = {
+    greeting: " Say: I'm happy.",
+    smalltalk: " Say: I like pizza.",
+    word_practice: " Repeat: cat.",
+    lesson: " Say: I like cats.",
+    goodbye: " Say one word: cat.",
+  };
+
+  return `${reply.trim()}${prompts[phase]}`;
+}
+
+function hasAnswerCue(reply: string) {
+  const lower = reply.toLowerCase();
+
+  return (
+    reply.includes("?") ||
+    lower.includes("say:") ||
+    lower.includes("repeat:") ||
+    lower.includes("repeat after me") ||
+    lower.includes("choose:") ||
+    lower.includes("a or b") ||
+    lower.includes("one word")
+  );
 }
 
 function stripCodeFence(text: string) {

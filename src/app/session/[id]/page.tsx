@@ -3,7 +3,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ChevronRight, Volume2 } from "lucide-react";
+import { ChevronRight, Play, Volume2 } from "lucide-react";
 import { ChatBubble } from "@/components/ChatBubble";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { PhaseIndicator } from "@/components/PhaseIndicator";
@@ -13,6 +13,7 @@ import { VrmAvatar } from "@/components/VrmAvatar";
 import { VoiceInput } from "@/components/VoiceInput";
 import { useSession } from "@/hooks/useSession";
 import { useSessionTimer } from "@/hooks/useSessionTimer";
+import { prepareSpeechText } from "@/lib/speechText";
 import type { ChatMessage, Phase } from "@/types";
 
 const coachPrompts: Record<Phase, string> = {
@@ -33,10 +34,10 @@ export default function SessionPage() {
   const [isWaving, setIsWaving] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isExitDialogOpen, setIsExitDialogOpen] = useState(false);
+  const [hasPressedStart, setHasPressedStart] = useState(false);
   const [finalGoodbyeMessage, setFinalGoodbyeMessage] =
     useState<ChatMessage | null>(null);
   const elapsedSecondsRef = useRef(0);
-  const hasStartedGoodbyeRef = useRef(false);
   const getElapsedSeconds = useCallback(() => elapsedSecondsRef.current, []);
   const session = useSession(params.id, {
     isPaused,
@@ -135,6 +136,16 @@ export default function SessionPage() {
   const isMainTextVisible =
     visibleMainTextMessageId !== null &&
     visibleMainTextMessageId === latestAssistantMessage?.id;
+  const showStartButton =
+    !hasPressedStart &&
+    !session.isLoading &&
+    session.messages.length === 0 &&
+    !session.isCompleted;
+
+  const handleStart = async () => {
+    setHasPressedStart(true);
+    await session.startConversation();
+  };
 
   return (
     <main className="min-h-screen overflow-hidden bg-[#f8fafc] pt-16 text-slate-900">
@@ -257,6 +268,18 @@ export default function SessionPage() {
             size={520}
           />
         </div>
+        {showStartButton ? (
+          <div className="absolute inset-x-0 bottom-[24vh] z-10 flex justify-center px-4 sm:bottom-[26vh]">
+            <button
+              type="button"
+              onClick={handleStart}
+              className="inline-flex h-16 items-center justify-center gap-3 rounded-full bg-rose-500 px-8 text-xl font-black text-white shadow-2xl shadow-rose-300/50 ring-4 ring-white/80 transition hover:-translate-y-0.5 hover:bg-rose-600 active:translate-y-0"
+            >
+              <Play className="h-7 w-7 fill-white" aria-hidden />
+              スタート
+            </button>
+          </div>
+        ) : null}
 
         <div
           ref={scrollRef}
@@ -356,8 +379,8 @@ export default function SessionPage() {
       <VoiceInput
         onSend={session.sendMessage}
         onListeningChange={session.setListening}
-        micDisabled={session.isLoading || session.isSpeaking || isPaused}
-        sendDisabled={session.isLoading || isPaused}
+        micDisabled={showStartButton || session.isLoading || session.isSpeaking || isPaused}
+        sendDisabled={showStartButton || session.isLoading || isPaused}
       />
     </main>
   );
@@ -365,12 +388,13 @@ export default function SessionPage() {
 
 async function playGoodbyeVoice(text: string) {
   let audioUrl: string | null = null;
+  const speechText = prepareSpeechText(text) || text;
 
   try {
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text: speechText }),
     });
 
     if (!res.ok) {
@@ -400,10 +424,10 @@ async function playGoodbyeVoice(text: string) {
     });
 
     if (!played) {
-      await playBrowserGoodbyeVoice(text);
+      await playBrowserGoodbyeVoice(speechText);
     }
   } catch {
-    await playBrowserGoodbyeVoice(text);
+    await playBrowserGoodbyeVoice(speechText);
   } finally {
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl);

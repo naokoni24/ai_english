@@ -456,37 +456,37 @@ function getRequestElapsedSeconds(
 }
 
 function buildProactiveInstruction(reason: string) {
-  return `The student is waiting or silent. Continue the English conversation as Hana. Reason: ${reason}. Ask one easy question or guide the next lesson step. Do not mention that this is automatic.`;
+  return `The student is waiting or silent. Continue the English conversation as Hana. Reason: ${reason}. Always end with something the student can answer, such as "Say: ...", "Repeat: ...", or an easy "A or B?" choice. Do not mention that this is automatic.`;
 }
 
 function getFallbackResponse(phase: Phase): GeminiResponse {
   const responses: Record<Phase, GeminiResponse> = {
     greeting: {
-      reply: "Nice! How are you today?",
+      reply: "Nice! How are you today? Say: I'm happy.",
       hint_ja: "今日はどんな気分かな？ happy / good / sleepy などで答えてみよう。",
       emotion: "happy",
       phase_complete: false,
     },
     smalltalk: {
-      reply: "Nice! What food do you like?",
+      reply: "Nice! What food do you like? Say: I like pizza.",
       hint_ja: "好きな食べ物を英語で言ってみよう。例: I like pizza.",
       emotion: "happy",
       phase_complete: false,
     },
     word_practice: {
-      reply: "Let's practice one word. Repeat after me: cat.",
+      reply: "Let's practice one word. Repeat: cat.",
       hint_ja: "cat は「ねこ」だよ。まねして言ってみよう。",
       emotion: "encouraging",
       phase_complete: false,
     },
     lesson: {
-      reply: "Let's make a sentence. Say, I like cats.",
+      reply: "Let's make a sentence. Say: I like cats.",
       hint_ja: "I like cats. は「ねこが好きです。」だよ。",
       emotion: "encouraging",
       phase_complete: false,
     },
     goodbye: {
-      reply: "Great job today! What word did you learn?",
+      reply: "Great job today! Say one word: cat.",
       hint_ja: "今日覚えた英単語をひとつ言ってみよう。",
       emotion: "celebrating",
       phase_complete: false,

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getNextPhase } from "@/lib/sessionTimeline";
+import { prepareSpeechText } from "@/lib/speechText";
 import { useLipSync } from "@/hooks/useLipSync";
 import type {
   ChatMessage,
@@ -31,6 +32,7 @@ interface UseSessionResult {
   isLoading: boolean;
   error: string | null;
   retryMessage: string | null;
+  startConversation: () => Promise<void>;
   sendMessage: (text: string) => Promise<void>;
   requestHint: () => Promise<void>;
   forceGoodbye: () => void;
@@ -185,6 +187,8 @@ export function useSession(
 
   const speakText = useCallback(
     async (text: string, audioBase64?: string | null) => {
+      const speechText = prepareSpeechText(text) || text;
+
       if (isPaused) {
         return;
       }
@@ -204,7 +208,7 @@ export function useSession(
           return;
         }
 
-        const blob = await fetchTtsAudio(text);
+        const blob = await fetchTtsAudio(speechText);
         console.log("[TTS] blob result:", blob ? `OK (${blob.size} bytes)` : "null/failed");
 
         if (!blob) {
@@ -234,7 +238,7 @@ export function useSession(
           return;
         }
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
+        const utterance = new SpeechSynthesisUtterance(speechText);
         utterance.lang = "en-US";
         utterance.rate = 0.75;
         utterance.pitch = 1.4; // 高めに設定して女性声に近づける
@@ -630,20 +634,19 @@ export function useSession(
     isSpeaking,
   ]);
 
-  useEffect(() => {
-    if (isPaused || isLoading || isSpeaking || isListening || isCompleted) {
+  const startConversation = useCallback(async () => {
+    if (
+      isPaused ||
+      isLoading ||
+      isSpeaking ||
+      isListening ||
+      isCompleted ||
+      messagesRef.current.length > 0
+    ) {
       return;
     }
 
-    if (messages.length > 0) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      void continueConversation("[START]");
-    }, 800);
-
-    return () => window.clearTimeout(timeoutId);
+    await continueConversation("[START]");
   }, [
     continueConversation,
     isCompleted,
@@ -651,7 +654,6 @@ export function useSession(
     isLoading,
     isPaused,
     isSpeaking,
-    messages.length,
   ]);
 
   const forceGoodbye = useCallback(() => {
@@ -680,6 +682,7 @@ export function useSession(
     isLoading,
     error,
     retryMessage,
+    startConversation,
     sendMessage,
     requestHint,
     forceGoodbye,
@@ -693,27 +696,27 @@ export function useSession(
 function createPhaseTransitionMessage(phase: Phase): ChatMessage {
   const transitions: Record<Phase, { content: string; hint_ja: string; emotion: Emotion }> = {
     greeting: {
-      content: "First, let's say hello and warm up.",
+      content: "First, let's say hello. Say: Hello!",
       hint_ja: "まずは、あいさつをして英語に慣れよう。",
       emotion: "happy",
     },
     smalltalk: {
-      content: "Great! Now let's chat. What do you like?",
+      content: "Great! Now let's chat. Say: I like pizza.",
       hint_ja: "つぎはおしゃべり！好きなものは何かな？",
       emotion: "happy",
     },
     word_practice: {
-      content: "Now let's practice words! Ready? Repeat after me!",
+      content: "Now let's practice words. Repeat: cat.",
       hint_ja: "ことば練習だよ！まねして言ってね！",
       emotion: "encouraging",
     },
     lesson: {
-      content: "Lesson time! Are you ready? Say 'Ready!'",
+      content: "Lesson time! Say: Ready!",
       hint_ja: "レッスンスタート！準備できたら「Ready!」と言ってね！",
       emotion: "encouraging",
     },
     goodbye: {
-      content: "Great job today! Tell me one word you learned. What word do you remember?",
+      content: "Great job today! Say one word: cat.",
       hint_ja: "よくがんばったね！今日覚えたことばをひとつ言ってみよう！",
       emotion: "celebrating",
     },

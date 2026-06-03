@@ -273,7 +273,7 @@ export function VrmAvatar({
           ? Math.sin(t * 2.5) * breathDepth
           : bounce * 0.018 + 0.004;                   // idleの軽い呼吸
         const tgtHipsZ = isSpeaking ? Math.sin(t * 0.8) * 0.05 : sway * 0.035;
-        let tgtHipsRotY = isSpeaking ? Math.sin(t * 0.4) * 0.09 : sway * 0.055;
+        const tgtHipsRotY = isSpeaking ? Math.sin(t * 0.4) * 0.09 : sway * 0.055;
         let tgtSpineZ = isSpeaking ? Math.sin(t * 0.9 + 0.5) * 0.05 : sway * -0.025;
         const tgtSpineY = isSpeaking ? Math.sin(t * 0.4 + 0.3) * 0.07 : Math.sin(beat * 0.5 + 0.3) * 0.025;
         const tgtSpineX = isSpeaking ? Math.sin(t * 0.65) * 0.025 : bounce * 0.012;
