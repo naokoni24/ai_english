@@ -41,11 +41,26 @@ export async function POST(request: Request) {
 
     const params = body as ChatRequest;
 
-    // [START] はセッション開始の内部コマンド - フォールバック判定をスキップ
+    // [START] はセッション開始コマンド - Gemini不要で固定挨拶を返す
     const isStartCommand = params.message === "[START]";
 
+    if (isStartCommand) {
+      const greetings = [
+        "Hello! I'm Harinezumi kun! What's your name?",
+        "Hi there! I'm Harinezumi kun! Nice to meet you! What's your name?",
+        "Hello! I'm Harinezumi kun! Are you ready to speak English? What's your name?",
+      ];
+      const greeting = greetings[Math.floor(Math.random() * greetings.length)];
+      return NextResponse.json({
+        reply: greeting,
+        hint_ja: null,
+        emotion: "happy",
+        phase_complete: false,
+        next_phase: params.phase,
+      });
+    }
+
     if (
-      !isStartCommand &&
       (params.mode ?? "user") === "user" &&
       shouldUseFallbackForInput(params.message)
     ) {
