@@ -87,7 +87,7 @@ export function SessionProgress({
           <Home className="h-4 w-4" aria-hidden />
           <span className="hidden sm:inline">終了</span>
         </button>
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="hidden items-center gap-1.5 sm:flex sm:gap-2">
           {PHASE_ORDER.map((item) => {
             const Icon = phaseIcons[item];
             const config = PHASE_CONFIG.find((phaseConfig) => phaseConfig.id === item);
