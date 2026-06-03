@@ -1,0 +1,65 @@
+.avatar {
+  position: relative;
+  display: inline-block;
+  transform-origin: bottom center;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes breathing {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes idle_sway {
+  0%,
+  100% {
+    transform: rotate(-0.8deg);
+  }
+
+  50% {
+    transform: rotate(0.8deg);
+  }
+}
+
+@keyframes listening_tilt {
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+.speaking {
+  animation:
+    breathing 3s ease-in-out infinite,
+    idle_sway 4s ease-in-out infinite;
+}
+
+.listening {
+  animation: listening_tilt 0.3s ease forwards;
+}
