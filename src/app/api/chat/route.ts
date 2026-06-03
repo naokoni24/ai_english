@@ -51,13 +51,30 @@ export async function POST(request: Request) {
         "Hello! I'm Harinezumi kun! Are you ready to speak English? What's your name?",
       ];
       const greeting = greetings[Math.floor(Math.random() * greetings.length)];
-      return NextResponse.json({
+      const greetingResponse = {
         reply: greeting,
         hint_ja: null,
-        emotion: "happy",
+        emotion: "happy" as const,
         phase_complete: false,
         next_phase: params.phase,
-      });
+      };
+
+      // 挨拶をSupabaseに保存して次回の会話履歴に残す
+      const supabaseStart = createAdminClient();
+      const greetingMessage: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: greeting,
+        hint_ja: null,
+        emotion: "happy",
+        timestamp: new Date(),
+      };
+      await supabaseStart
+        .from("sessions")
+        .update({ messages: serializeMessages([greetingMessage]) })
+        .eq("id", params.sessionId);
+
+      return NextResponse.json(greetingResponse);
     }
 
     if (
