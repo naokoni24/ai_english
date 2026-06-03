@@ -135,7 +135,7 @@ export function VrmAvatar({
     let previousFrameTime = performance.now();
     const startedAt = previousFrameTime;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 20);
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 20);
     const renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
@@ -151,8 +151,8 @@ export function VrmAvatar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
-    camera.position.set(0, 1.0, 3.5);
-    camera.lookAt(0, 0.8, 0);
+    camera.position.set(0, 0.9, 4.5);
+    camera.lookAt(0, 0.6, 0);
     directionalLight.position.set(1, 2, 1);
     fillLight.position.set(-1, 1, 2);
     scene.add(ambientLight, directionalLight, fillLight);
