@@ -8,8 +8,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "text is required." }, { status: 400 });
   }
 
-  // 日本語文字を除去（英語TTSで読めないため）
-  const englishOnly = text.replace(/[　-鿿＀-￯]/g, "").trim();
+  // マークダウン記号・日本語を除去してTTSに渡す
+  const englishOnly = text
+    .replace(/\*\*(.*?)\*\*/g, "$1")  // **bold** → bold
+    .replace(/\*(.*?)\*/g, "$1")       // *italic* → italic
+    .replace(/_(.*?)_/g, "$1")         // _underline_ → underline
+    .replace(/_/g, " ")                // 残りのアンダースコア → スペース
+    .replace(/[　-鿿＀-￯]/g, "")     // 日本語除去
+    .trim();
 
   try {
     const audioBuffer = await synthesizeSpeech(englishOnly || text);
