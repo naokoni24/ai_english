@@ -80,53 +80,48 @@ export default function SessionPage() {
     });
   }, [session.messages.length]);
 
+  // isCompleted になったらさよなら再生→画面遷移（isSpeaking変化で中断しない）
+  const sessionIsCompletedRef = useRef(false);
   useEffect(() => {
     if (!session.isCompleted) return;
-    if (session.isSpeaking || session.isLoading || isPaused) return;
-    if (hasStartedGoodbyeRef.current) return;
+    if (sessionIsCompletedRef.current) return;
+    sessionIsCompletedRef.current = true;
 
-    hasStartedGoodbyeRef.current = true;
-    let isCancelled = false;
+    // 最後のメッセージ再生が終わるまで少し待つ
+    const startGoodbye = async () => {
+      // 再生中なら終わるまで待機（最大5秒）
+      let waited = 0;
+      while (session.isSpeaking && waited < 5000) {
+        await wait(200);
+        waited += 200;
+      }
 
-    const goodbyeText = "Great job today! See you next time! Bye bye!";
-    const goodbyeMessage: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content: goodbyeText,
-      hint_ja: "今日もよくがんばったね。また話そうね。",
-      emotion: "celebrating",
-      timestamp: new Date(),
-    };
+      const goodbyeText = "Great job today! See you next time! Bye bye!";
+      const goodbyeMessage: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: goodbyeText,
+        hint_ja: "今日もよくがんばったね。また話そうね。",
+        emotion: "celebrating",
+        timestamp: new Date(),
+      };
 
-    setFinalGoodbyeMessage(goodbyeMessage);
-    setVisibleMainTextMessageId(goodbyeMessage.id);
-    setIsWaving(true);
+      setFinalGoodbyeMessage(goodbyeMessage);
+      setVisibleMainTextMessageId(goodbyeMessage.id);
+      setIsWaving(true);
 
-    void (async () => {
       try {
         await playGoodbyeVoice(goodbyeText);
       } finally {
-        await wait(3000);
+        await wait(1500);
         setIsWaving(false);
       }
 
-      if (!isCancelled) {
-        router.push(`/result/${params.id}`);
-      }
-    })();
-
-    return () => {
-      isCancelled = true;
-      setIsWaving(false);
+      router.push(`/result/${params.id}`);
     };
-  }, [
-    isPaused,
-    params.id,
-    router,
-    session.isCompleted,
-    session.isLoading,
-    session.isSpeaking,
-  ]);
+
+    void startGoodbye();
+  }, [session.isCompleted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const latestAssistantMessage = finalGoodbyeMessage ?? [...session.messages]
     .reverse()
