@@ -68,8 +68,9 @@ function getPhaseRule(
 - トピック単語は「次に使うべき順」に並んでいます。必ず先頭から順番に使い、直前に使った単語をもう一度出さない
 - 同じ単語を連続して練習させない。直近の会話で出した単語は避け、毎回違う単語を選ぶ
 - 英単語を1つずつ出して "Repeat after me: cat." のように発音を促す
-- ユーザーが発音できた、または近い発音をしたら "Great!" と褒め、その単語の日本語の意味を hint_ja に入れる
-- 例: reply は "Great! Cat means ねこ. Next: dog." のように短くする
+- ユーザーが発音できたら "Great! Next: dog." のように英語のみで返す
+- **日本語の意味は必ず hint_ja フィールドに入れること。reply に日本語を絶対に含めないこと**
+- 例: reply="Great! Next: dog." / hint_ja="ねこ"
 - 3〜5個の単語を練習したら phase_complete: true
 - phase_complete が false の時は必ず次の単語を出して会話を続ける`;
     case "lesson":

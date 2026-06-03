@@ -8,8 +8,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "text is required." }, { status: 400 });
   }
 
+  // 日本語文字を除去（英語TTSで読めないため）
+  const englishOnly = text.replace(/[　-鿿＀-￯]/g, "").trim();
+
   try {
-    const audioBuffer = await synthesizeSpeech(text);
+    const audioBuffer = await synthesizeSpeech(englishOnly || text);
 
     return new NextResponse(audioBuffer, {
       headers: {
