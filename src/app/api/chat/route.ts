@@ -85,7 +85,9 @@ export async function POST(request: Request) {
       params.phase,
     );
     const isProactive = params.mode === "proactive";
-    const userMessage: ChatMessage = {
+
+    // [START] はセッション開始コマンド - ユーザーメッセージとしてGeminiに渡さない
+    const userMessage: ChatMessage | null = isStartCommand ? null : {
       id: crypto.randomUUID(),
       role: "user",
       content: isProactive
@@ -93,7 +95,9 @@ export async function POST(request: Request) {
         : params.message,
       timestamp: new Date(),
     };
-    const messagesForGemini = [...existingMessages, userMessage];
+    const messagesForGemini = userMessage
+      ? [...existingMessages, userMessage]
+      : existingMessages;
 
     let geminiResponse: GeminiResponse;
 
@@ -118,7 +122,7 @@ export async function POST(request: Request) {
       emotion: geminiResponse.emotion,
       timestamp: new Date(),
     };
-    const nextMessages = isProactive
+    const nextMessages = (isProactive || isStartCommand)
       ? [...existingMessages, assistantMessage]
       : [...messagesForGemini, assistantMessage];
     const elapsedSeconds = getRequestElapsedSeconds(
