@@ -205,6 +205,7 @@ export function useSession(
         }
 
         const blob = await fetchTtsAudio(text);
+        console.log("[TTS] blob result:", blob ? `OK (${blob.size} bytes)` : "null/failed");
 
         if (!blob) {
           throw new Error("TTS failed");
@@ -212,14 +213,9 @@ export function useSession(
 
         audioUrl = URL.createObjectURL(blob);
 
-        // iOSではAudio要素を再利用してsrc変更する方が確実
-        if (!unlockedAudioRef.current) {
-          unlockedAudioRef.current = new Audio();
-          unlockedAudioRef.current.setAttribute("playsinline", "");
-        }
-        const audio = unlockedAudioRef.current;
-        audio.src = audioUrl;
-        audio.load();
+        // 毎回新規作成（createMediaElementSourceは1要素1回のみ）
+        const audio = new Audio(audioUrl);
+        audio.setAttribute("playsinline", "");
 
         currentAudioRef.current = audio;
         await playAudioWithLipSync(audio, audioUrl, lipSync, currentAudioRef, () => {
