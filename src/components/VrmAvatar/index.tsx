@@ -638,7 +638,7 @@ export function VrmAvatar({
       aria-label="Harinezumi VRM avatar"
       style={{ height: AVATAR_HEIGHT, width: size ?? "100%" }}
     >
-      <canvas ref={canvasRef} className="h-[380px] w-full" />
+      <canvas ref={canvasRef} className="w-full" style={{ height: AVATAR_HEIGHT }} />
     </div>
   );
 }
