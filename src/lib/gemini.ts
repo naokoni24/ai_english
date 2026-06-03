@@ -142,6 +142,13 @@ function parseGeminiResponse(text: string, phase: Phase): GeminiResponse {
       return FALLBACK_RESPONSE;
     }
 
+    // 聞き返し表現を検出したら前向きな返答に置き換える
+    const bannedPhrases = ["can you say that again", "please speak slowly", "speak more slowly"];
+    const replyLower = parsed.reply.toLowerCase();
+    if (bannedPhrases.some(phrase => replyLower.includes(phrase))) {
+      parsed.reply = "Good try! Let's keep going!";
+    }
+
     const response: GeminiResponse = {
       reply: parsed.reply,
       hint_ja: parsed.hint_ja,
