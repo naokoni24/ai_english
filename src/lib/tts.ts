@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-const VOICE_NAME = "en-US-AnaNeural";
+const VOICE_NAME = "en-US-EmmaMultilingualNeural";
 const REGION = process.env.AZURE_SPEECH_REGION ?? "japaneast";
 const TTS_URL = `https://${REGION}.tts.speech.microsoft.com/cognitiveservices/v1`;
 
