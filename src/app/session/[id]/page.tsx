@@ -283,12 +283,13 @@ export default function SessionPage() {
                 はりねずみくん
               </p>
               <p className="min-h-14 rounded-[8px] bg-white/60 px-3 py-2 text-xl font-black leading-relaxed text-slate-950 sm:min-h-[4.5rem] sm:px-4 sm:py-3 sm:text-3xl">
-                {isMainTextVisible
-                  ? (latestAssistantMessage?.content ??
-                    "Hello! Let's speak English together!")
-                  : "音声を聞いて、まねして話してみよう。"}
+                {!latestAssistantMessage
+                  ? "..." // メッセージ待機中
+                  : isMainTextVisible
+                    ? latestAssistantMessage.content
+                    : "🔊 音声を聞いてね！"}
               </p>
-              {latestAssistantMessage?.hint_ja ? (
+              {isMainTextVisible && latestAssistantMessage?.hint_ja ? (
                 <p className="mt-2 rounded-[8px] bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">
                   {latestAssistantMessage.hint_ja}
                 </p>
