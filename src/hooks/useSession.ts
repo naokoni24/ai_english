@@ -698,8 +698,8 @@ function createPhaseTransitionMessage(phase: Phase): ChatMessage {
       emotion: "happy",
     },
     smalltalk: {
-      content: "Great! Now let's chat. What is your favorite animal?",
-      hint_ja: "つぎはおしゃべり！好きな動物は何かな？",
+      content: "Great! Now let's chat. What do you like?",
+      hint_ja: "つぎはおしゃべり！好きなものは何かな？",
       emotion: "happy",
     },
     word_practice: {
