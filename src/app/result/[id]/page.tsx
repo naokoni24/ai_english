@@ -44,12 +44,41 @@ const knownWords = [
   { en: "green", ja: "緑", emoji: "🟢" },
   { en: "yellow", ja: "黄色", emoji: "🟡" },
   { en: "pink", ja: "ピンク", emoji: "🌸" },
+  { en: "one", ja: "1", emoji: "1️⃣" },
+  { en: "two", ja: "2", emoji: "2️⃣" },
+  { en: "three", ja: "3", emoji: "3️⃣" },
+  { en: "four", ja: "4", emoji: "4️⃣" },
+  { en: "five", ja: "5", emoji: "5️⃣" },
+  { en: "six", ja: "6", emoji: "6️⃣" },
+  { en: "seven", ja: "7", emoji: "7️⃣" },
+  { en: "eight", ja: "8", emoji: "8️⃣" },
+  { en: "nine", ja: "9", emoji: "9️⃣" },
+  { en: "ten", ja: "10", emoji: "🔟" },
+  { en: "mother", ja: "お母さん", emoji: "👩" },
+  { en: "father", ja: "お父さん", emoji: "👨" },
+  { en: "sister", ja: "姉妹", emoji: "👧" },
+  { en: "brother", ja: "兄弟", emoji: "👦" },
+  { en: "friend", ja: "友だち", emoji: "🧑" },
   ...fallbackWords.junior,
   { en: "reading", ja: "読書", emoji: "📖" },
   { en: "cooking", ja: "料理", emoji: "🍳" },
   { en: "drawing", ja: "絵を描くこと", emoji: "🎨" },
   { en: "gaming", ja: "ゲーム", emoji: "🎮" },
   { en: "sports", ja: "スポーツ", emoji: "⚽" },
+  { en: "sunny", ja: "晴れ", emoji: "☀️" },
+  { en: "cloudy", ja: "くもり", emoji: "☁️" },
+  { en: "rainy", ja: "雨", emoji: "🌧️" },
+  { en: "snowy", ja: "雪", emoji: "❄️" },
+  { en: "windy", ja: "風が強い", emoji: "💨" },
+  { en: "happy", ja: "うれしい", emoji: "😊" },
+  { en: "sad", ja: "悲しい", emoji: "😢" },
+  { en: "excited", ja: "わくわくした", emoji: "🤩" },
+  { en: "tired", ja: "疲れた", emoji: "😴" },
+  { en: "nervous", ja: "緊張した", emoji: "😳" },
+  { en: "doctor", ja: "医者", emoji: "🧑‍⚕️" },
+  { en: "artist", ja: "芸術家", emoji: "🎨" },
+  { en: "chef", ja: "料理人", emoji: "🧑‍🍳" },
+  { en: "engineer", ja: "エンジニア", emoji: "💻" },
 ];
 
 export default function ResultPage() {
@@ -84,14 +113,13 @@ export default function ResultPage() {
               .maybeSingle()
           : { data: null };
         const topicWords = normalizeWords(topic?.words);
-        const level = normalizeLevel(session.level);
         const messageWords = extractWordsFromMessages(session.messages);
         const words =
-          topicWords.length > 0
-            ? topicWords
-            : messageWords.length > 0
+          messageWords.length > 0
               ? messageWords
-              : fallbackWords[level];
+            : topicWords.length > 0 && hasLessonMessages(session.messages)
+              ? topicWords.slice(0, 5)
+              : [];
 
         if (!isMounted) {
           return;
@@ -215,33 +243,76 @@ function normalizeWords(value: unknown): ResultState["words"] {
     });
 }
 
-function normalizeLevel(value: unknown): keyof typeof fallbackWords {
-  return value === "junior" ? "junior" : "elementary";
-}
-
 function extractWordsFromMessages(value: unknown): ResultState["words"] {
   if (!Array.isArray(value)) {
     return [];
   }
 
-  const text = value
-    .map((message) =>
-      typeof message === "object" &&
-      message !== null &&
-      "content" in message
-        ? String(message.content)
-        : "",
-    )
-    .join(" ")
-    .toLowerCase();
+  const learnedWordKeys = new Set<string>();
+
+  value.forEach((message) => {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      !("role" in message) ||
+      message.role !== "assistant" ||
+      !("content" in message)
+    ) {
+      return;
+    }
+
+    const content = String(message.content).toLowerCase();
+
+    knownWords.forEach((word) => {
+      const key = word.en.toLowerCase();
+      const escaped = escapeRegExp(key);
+      const learnedPatterns = [
+        new RegExp(`repeat after me:?\\s*${escaped}\\b`, "i"),
+        new RegExp(`\\b${escaped}\\s+means\\b`, "i"),
+        new RegExp(`next:?\\s*${escaped}\\b`, "i"),
+        new RegExp(`word is\\s+${escaped}\\b`, "i"),
+        new RegExp(`practice\\s+${escaped}\\b`, "i"),
+      ];
+
+      if (learnedPatterns.some((pattern) => pattern.test(content))) {
+        learnedWordKeys.add(key);
+      }
+    });
+  });
 
   const found = knownWords.filter((word) =>
-    new RegExp(`\\b${escapeRegExp(word.en.toLowerCase())}\\b`).test(text),
+    learnedWordKeys.has(word.en.toLowerCase()),
   );
 
   return Array.from(
     new Map(found.map((word) => [word.en, word])).values(),
   ).slice(0, 8);
+}
+
+function hasLessonMessages(value: unknown) {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+
+  return value.some((message) => {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      !("role" in message) ||
+      message.role !== "assistant" ||
+      !("content" in message)
+    ) {
+      return false;
+    }
+
+    const content = String(message.content).toLowerCase();
+
+    return (
+      content.includes("repeat after me") ||
+      content.includes("means") ||
+      content.includes("next:")
+    );
+  });
 }
 
 function escapeRegExp(value: string) {

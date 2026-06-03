@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getNextPhase } from "@/lib/sessionTimeline";
 import { useLipSync } from "@/hooks/useLipSync";
@@ -39,6 +45,10 @@ interface UseSessionOptions {
   getCurrentElapsedSeconds?: () => number;
 }
 
+interface PendingPhaseTransition {
+  nextPhase: Phase;
+}
+
 const initialState: SessionState = {
   sessionId: "",
   userId: "",
@@ -72,7 +82,30 @@ export function useSession(
   const [isCompleted, setIsCompleted] = useState(false);
   const isRequestingRef = useRef(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+  // iOS音声アンロック用：再利用するAudio要素（マウント時に作成）
+  const unlockedAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    // コンポーネントマウント時（ユーザー操作直後のページ遷移）にAudio要素を作成
+    const audio = new Audio();
+    audio.setAttribute("playsinline", "");
+    audio.muted = true;
+    // 無音を一瞬再生してiOSのブロックを解除
+    void audio.play().then(() => {
+      audio.pause();
+      audio.muted = false;
+      unlockedAudioRef.current = audio;
+    }).catch(() => {
+      audio.muted = false;
+      unlockedAudioRef.current = audio;
+    });
+    return () => {
+      audio.pause();
+    };
+  }, []);
   const messagesRef = useRef<ChatMessage[]>([]);
+  const topicIdRef = useRef<string | null>(null);
+  const pendingPhaseTransitionRef = useRef<PendingPhaseTransition | null>(null);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -87,6 +120,7 @@ export function useSession(
         | {
             id: string;
             user_id: string;
+            topic_id: string | null;
             level: unknown;
             phase: unknown;
             lesson_step: unknown;
@@ -102,7 +136,7 @@ export function useSession(
         const result = await createClient()
           .from("sessions")
           .select(
-            "id,user_id,level,phase,lesson_step,messages,stars_earned,total_duration,started_at",
+            "id,user_id,topic_id,level,phase,lesson_step,messages,stars_earned,total_duration,started_at",
           )
           .eq("id", sessionId)
           .maybeSingle();
@@ -124,6 +158,7 @@ export function useSession(
       }
 
       const restoredMessages = normalizeMessages(data.messages);
+      topicIdRef.current = data.topic_id;
       setState({
         sessionId: data.id,
         userId: data.user_id,
@@ -149,7 +184,7 @@ export function useSession(
   }, [sessionId]);
 
   const speakText = useCallback(
-    async (text: string) => {
+    async (text: string, audioBase64?: string | null) => {
       if (isPaused) {
         return;
       }
@@ -158,47 +193,38 @@ export function useSession(
       let audioUrl: string | null = null;
 
       try {
-        const response = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-        });
+        if (audioBase64) {
+          await new Promise<void>((resolve) => {
+            lipSync.startSpeakingFromBuffer(base64ToArrayBuffer(audioBase64), () => {
+              setIsSpeaking(false);
+              resolve();
+            });
+          });
 
-        if (!response.ok) {
+          return;
+        }
+
+        const blob = await fetchTtsAudio(text);
+
+        if (!blob) {
           throw new Error("TTS failed");
         }
 
-        const blob = await response.blob();
         audioUrl = URL.createObjectURL(blob);
-        const audio = new Audio(audioUrl);
+
+        // iOSではAudio要素を再利用してsrc変更する方が確実
+        if (!unlockedAudioRef.current) {
+          unlockedAudioRef.current = new Audio();
+          unlockedAudioRef.current.playsInline = true;
+        }
+        const audio = unlockedAudioRef.current;
+        audio.src = audioUrl;
+        audio.load();
+
         currentAudioRef.current = audio;
-        await new Promise<void>((resolve) => {
-          lipSync.startSpeakingFromAudio(audio, () => {
-            if (currentAudioRef.current === audio) {
-              currentAudioRef.current = null;
-            }
-
-            if (audioUrl) {
-              URL.revokeObjectURL(audioUrl);
-              audioUrl = null;
-            }
-
-            setIsSpeaking(false);
-            resolve();
-          });
-          audio.play().catch(() => {
-            if (currentAudioRef.current === audio) {
-              currentAudioRef.current = null;
-            }
-
-            if (audioUrl) {
-              URL.revokeObjectURL(audioUrl);
-              audioUrl = null;
-            }
-
-            setIsSpeaking(false);
-            resolve();
-          });
+        await playAudioWithLipSync(audio, audioUrl, lipSync, currentAudioRef, () => {
+          audioUrl = null;
+          setIsSpeaking(false);
         });
       } catch {
         if (audioUrl) {
@@ -239,9 +265,9 @@ export function useSession(
   );
 
   const replaySequence = useCallback(
-    async (texts: string[]) => {
-      for (const text of texts) {
-        await speakText(text);
+    async (items: Array<{ text: string; audioBase64?: string | null }>) => {
+      for (const item of items) {
+        await speakText(item.text, item.audioBase64);
       }
     },
     [speakText],
@@ -288,13 +314,52 @@ export function useSession(
       setMessages((current) => [...current, userMessage]);
 
       try {
+        const pendingTransition = pendingPhaseTransitionRef.current;
+
+        if (pendingTransition) {
+          pendingPhaseTransitionRef.current = null;
+          const transitionMessage = createPhaseTransitionMessage(
+            pendingTransition.nextPhase,
+          );
+          const nextMessages = [
+            ...messagesRef.current,
+            userMessage,
+            transitionMessage,
+          ];
+
+          setMessages(nextMessages);
+          setState((current) => {
+            const nextStars = current.starsEarned + 1;
+            setShowCelebration(true);
+
+            return {
+              ...current,
+              phase: pendingTransition.nextPhase,
+              turnCount: current.turnCount + 1,
+              starsEarned: nextStars,
+            };
+          });
+          void persistClientPhaseTransition({
+            sessionId,
+            messages: nextMessages,
+            nextPhase: pendingTransition.nextPhase,
+          });
+          window.setTimeout(() => {
+            void replaySequence([{ text: transitionMessage.content }]);
+          }, 0);
+          return;
+        }
+
         const chatParams = {
           sessionId,
           message: trimmed,
           phase: state.phase,
           lessonStep: state.lessonStep,
           level: state.level,
+          topicId: topicIdRef.current ?? undefined,
           elapsedSeconds: getCurrentElapsedSeconds?.() ?? state.elapsedSeconds,
+          sessionDurationSeconds: state.sessionDurationSeconds,
+          clientMessages: [...messagesRef.current, userMessage].slice(-8),
         };
 
         let response = await postChat(chatParams);
@@ -321,6 +386,7 @@ export function useSession(
         }
 
         const geminiResponse = (await response.json()) as GeminiResponse;
+
         const assistantMessage: ChatMessage = {
           id: crypto.randomUUID(),
           role: "assistant",
@@ -333,45 +399,39 @@ export function useSession(
           ?? (geminiResponse.phase_complete
             ? (getNextPhase(state.phase) ?? state.phase)
             : state.phase);
-        const transitionMessage =
-          nextPhase !== state.phase ? createPhaseTransitionMessage(nextPhase) : null;
+        const shouldTransitionPhase = nextPhase !== state.phase;
+        const transitionMessage = shouldTransitionPhase
+          ? createPhaseTransitionMessage(nextPhase)
+          : null;
+        const shouldCompleteGoodbye =
+          geminiResponse.phase_complete &&
+          !shouldTransitionPhase &&
+          state.phase === "goodbye";
 
-        setMessages((current) => [
-          ...current,
-          assistantMessage,
-          ...(transitionMessage ? [transitionMessage] : []),
-        ]);
+        setMessages((current) => [...current, assistantMessage]);
         setEmotion(geminiResponse.emotion);
         setState((current) => {
-          if (nextPhase === "goodbye" && current.phase !== "goodbye") {
-            // goodbye フェーズに入ったら完了に近い
-          }
-          if (geminiResponse.phase_complete && nextPhase === current.phase && current.phase === "goodbye") {
-            setIsCompleted(true);
-          }
-
-          const nextStars =
-            nextPhase !== current.phase
-              ? current.starsEarned + 1
-              : current.starsEarned;
-
-          if (nextStars > current.starsEarned) {
-            setShowCelebration(true);
-          }
-
           return {
             ...current,
-            phase: nextPhase,
             lessonStep: geminiResponse.lesson_step ?? current.lessonStep,
             turnCount: current.turnCount + 1,
-            starsEarned: nextStars,
             elapsedSeconds: geminiResponse.elapsed_seconds ?? current.elapsedSeconds,
           };
         });
-        void replaySequence([
-          geminiResponse.reply,
-          ...(transitionMessage ? [transitionMessage.content] : []),
-        ]);
+
+        window.setTimeout(() => {
+          void (async () => {
+            await replaySequence([{ text: geminiResponse.reply }]);
+
+            if (transitionMessage) {
+              pendingPhaseTransitionRef.current = { nextPhase };
+            }
+
+            if (shouldCompleteGoodbye) {
+              setIsCompleted(true);
+            }
+          })();
+        }, 0);
       } catch (sendError) {
         const isTimeout = sendError instanceof Error && sendError.name === "AbortError";
         setError(
@@ -397,6 +457,7 @@ export function useSession(
       state.lessonStep,
       state.level,
       state.phase,
+      state.sessionDurationSeconds,
     ],
   );
 
@@ -422,7 +483,10 @@ export function useSession(
           phase: state.phase,
           lessonStep: state.lessonStep,
           level: state.level,
+          topicId: topicIdRef.current ?? undefined,
           elapsedSeconds: getCurrentElapsedSeconds?.() ?? state.elapsedSeconds,
+          sessionDurationSeconds: state.sessionDurationSeconds,
+          clientMessages: messagesRef.current.slice(-8),
           mode: "proactive",
         });
 
@@ -435,7 +499,10 @@ export function useSession(
             phase: state.phase,
             lessonStep: state.lessonStep,
             level: state.level,
+            topicId: topicIdRef.current ?? undefined,
             elapsedSeconds: getCurrentElapsedSeconds?.() ?? state.elapsedSeconds,
+            sessionDurationSeconds: state.sessionDurationSeconds,
+            clientMessages: messagesRef.current.slice(-8),
             mode: "proactive",
           });
         }
@@ -461,40 +528,36 @@ export function useSession(
           ?? (geminiResponse.phase_complete
             ? (getNextPhase(state.phase) ?? state.phase)
             : state.phase);
-        const transitionMessage =
-          nextPhase !== state.phase ? createPhaseTransitionMessage(nextPhase) : null;
+        const shouldTransitionPhase = nextPhase !== state.phase;
+        const transitionMessage = shouldTransitionPhase
+          ? createPhaseTransitionMessage(nextPhase)
+          : null;
+        const shouldCompleteGoodbye =
+          geminiResponse.phase_complete &&
+          !shouldTransitionPhase &&
+          state.phase === "goodbye";
 
-        setMessages((current) => [
-          ...current,
-          assistantMessage,
-          ...(transitionMessage ? [transitionMessage] : []),
-        ]);
+        setMessages((current) => [...current, assistantMessage]);
         setEmotion(geminiResponse.emotion);
         setState((current) => {
-          if (geminiResponse.phase_complete && current.phase === "goodbye") {
-            setIsCompleted(true);
-          }
-
-          const nextStars =
-            geminiResponse.phase_complete && nextPhase !== current.phase
-              ? current.starsEarned + 1
-              : current.starsEarned;
-
-          if (nextStars > current.starsEarned) {
-            setShowCelebration(true);
-          }
-
           return {
             ...current,
-            phase: nextPhase,
             lessonStep: geminiResponse.lesson_step ?? current.lessonStep,
-            starsEarned: nextStars,
           };
         });
-        void replaySequence([
-          geminiResponse.reply,
-          ...(transitionMessage ? [transitionMessage.content] : []),
-        ]);
+        window.setTimeout(() => {
+          void (async () => {
+            await replaySequence([{ text: geminiResponse.reply }]);
+
+            if (transitionMessage) {
+              pendingPhaseTransitionRef.current = { nextPhase };
+            }
+
+            if (shouldCompleteGoodbye) {
+              setIsCompleted(true);
+            }
+          })();
+        }, 0);
       } catch (continueError) {
         setError(
           continueError instanceof Error
@@ -519,6 +582,7 @@ export function useSession(
       state.lessonStep,
       state.level,
       state.phase,
+      state.sessionDurationSeconds,
     ],
   );
 
@@ -529,6 +593,10 @@ export function useSession(
       }
 
       const currentMessages = messagesRef.current;
+      if (pendingPhaseTransitionRef.current) {
+        return;
+      }
+
       const latestMessage = currentMessages.at(-1);
       const shouldNudge =
         latestMessage?.role === "assistant" &&
@@ -659,7 +727,10 @@ function postChat(body: {
   phase: Phase;
   lessonStep: LessonStep;
   level: Level;
+  topicId?: string;
   elapsedSeconds?: number;
+  sessionDurationSeconds?: number;
+  clientMessages?: ChatMessage[];
   mode?: "user" | "proactive";
 }) {
   const controller = new AbortController();
@@ -672,8 +743,83 @@ function postChat(body: {
   }).finally(() => window.clearTimeout(timeoutId));
 }
 
+async function persistClientPhaseTransition({
+  sessionId,
+  messages,
+  nextPhase,
+}: {
+  sessionId: string;
+  messages: ChatMessage[];
+  nextPhase: Phase;
+}) {
+  try {
+    const { error } = await createClient()
+      .from("sessions")
+      .update({
+        messages: serializeMessages(messages),
+        phase: nextPhase,
+      })
+      .eq("id", sessionId);
+
+    if (error) {
+      console.error("Client phase transition update failed:", error);
+    }
+  } catch (error) {
+    console.error("Client phase transition persistence failed:", error);
+  }
+}
+
+function serializeMessages(messages: ChatMessage[]) {
+  return messages.map((message) => ({
+    ...message,
+    timestamp: message.timestamp.toISOString(),
+  }));
+}
+
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function playAudioWithLipSync(
+  audio: HTMLAudioElement,
+  audioUrl: string,
+  lipSync: ReturnType<typeof useLipSync>,
+  currentAudioRef: MutableRefObject<HTMLAudioElement | null>,
+  onDone: () => void,
+) {
+  return new Promise<void>((resolve) => {
+    const cleanup = () => {
+      if (currentAudioRef.current === audio) {
+        currentAudioRef.current = null;
+      }
+
+      URL.revokeObjectURL(audioUrl);
+      onDone();
+      resolve();
+    };
+
+    lipSync.startSpeakingFromAudio(audio, cleanup);
+    audio.play().catch(cleanup);
+  });
+}
+
+function base64ToArrayBuffer(base64: string) {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes.buffer;
+}
+
+function fetchTtsAudio(text: string): Promise<Blob | null> {
+  return fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  }).then((r) => r.ok ? r.blob() : null).catch(() => null);
 }
 
 function normalizeMessages(value: unknown): ChatMessage[] {

@@ -21,11 +21,13 @@ interface ChatRequest {
   userName?: string;
   mode?: "user" | "proactive";
   elapsedSeconds?: number;
+  sessionDurationSeconds?: number;
+  clientMessages?: unknown[];
 }
 
-const GEMINI_FALLBACK: GeminiResponse = {
-  reply: "Can you say that again? Please speak slowly.",
-  hint_ja: "もう一度、ゆっくり言ってみてね。",
+const GENERIC_FALLBACK: GeminiResponse = {
+  reply: "Let's try an easy one. What food do you like?",
+  hint_ja: "答えやすい質問にするね。好きな食べ物を英語で言ってみよう。",
   emotion: "encouraging",
   phase_complete: false,
 };
@@ -69,10 +71,16 @@ export async function POST(request: Request) {
         emotion: "happy",
         timestamp: new Date(),
       };
-      await supabaseStart
+      const startPersistPromise = supabaseStart
         .from("sessions")
         .update({ messages: serializeMessages([greetingMessage]) })
-        .eq("id", params.sessionId);
+        .eq("id", params.sessionId)
+        .then(({ error }) => {
+          if (error) {
+            console.error("Start session update failed:", error);
+          }
+        });
+      void startPersistPromise;
 
       return NextResponse.json(greetingResponse);
     }
@@ -81,13 +89,31 @@ export async function POST(request: Request) {
       (params.mode ?? "user") === "user" &&
       shouldUseFallbackForInput(params.message)
     ) {
-      return NextResponse.json(GEMINI_FALLBACK);
+      return NextResponse.json(getFallbackResponse(params.phase));
+    }
+
+    const clientMessages = normalizeMessages(params.clientMessages);
+
+    if (clientMessages.length > 0) {
+      return createFastChatResponse(params, clientMessages);
     }
 
     const supabase = createAdminClient();
     const today = new Date().toISOString().slice(0, 10);
     const dailyLimit = Number(process.env.DAILY_GEMINI_LIMIT ?? 500);
 
+    const { data: session, error: sessionError } = await supabase
+      .from("sessions")
+      .select("id,user_id,topic_id,messages,stars_earned,total_duration,started_at")
+      .eq("id", params.sessionId)
+      .single();
+
+    if (sessionError || !session) {
+      console.error("Session load failed; continuing without history:", sessionError);
+      return createStatelessChatResponse(params);
+    }
+
+    const existingMessages = normalizeMessages(session.messages);
     const usage = await getOrCreateDailyUsage(supabase, today);
 
     if (usage.gemini_calls >= dailyLimit) {
@@ -97,20 +123,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data: session, error: sessionError } = await supabase
-      .from("sessions")
-      .select("id,user_id,topic_id,messages,stars_earned,total_duration,started_at")
-      .eq("id", params.sessionId)
-      .single();
-
-    if (sessionError || !session) {
-      return NextResponse.json(
-        { error: "Session not found." },
-        { status: 404 },
-      );
-    }
-
-    const existingMessages = normalizeMessages(session.messages);
     const topicWords = getOrderedTopicWords(
       await getTopicWords(supabase, params.topicId ?? session.topic_id),
       existingMessages,
@@ -143,7 +155,7 @@ export async function POST(request: Request) {
         userName: params.userName,
       });
     } catch {
-      return NextResponse.json(GEMINI_FALLBACK, { status: 503 });
+      return NextResponse.json(getFallbackResponse(params.phase));
     }
 
     const assistantMessage: ChatMessage = {
@@ -185,22 +197,30 @@ export async function POST(request: Request) {
     const isCompleted =
       params.phase === "goodbye" && geminiResponse.phase_complete;
 
-    // Supabase保存とusage更新はレスポンス返却後に非同期実行（レスポンス速度優先）
-    void Promise.all([
+    const persistPromise = Promise.all([
       supabase.from("sessions").update({
         messages: serializeMessages(nextMessages),
         phase: nextPhase,
         lesson_step: nextLessonStep,
         status: isCompleted ? "completed" : "active",
         completed_at: isCompleted ? new Date().toISOString() : null,
-      }).eq("id", params.sessionId)
-        .then(({ error }) => { if (error) console.error("Session update failed:", error); }),
+      }).eq("id", params.sessionId),
       supabase.from("daily_usage")
         .update({ gemini_calls: usage.gemini_calls + 1 })
         .eq("date", today),
-    ]);
+    ]).then(([sessionUpdate, usageUpdate]) => {
+      if (sessionUpdate.error) {
+        console.error("Session update failed:", sessionUpdate.error);
+      }
 
-    // サーバーが判断したフェーズ・フェーズ進行をクライアントに返す（Supabase保存を待たず即返却）
+      if (usageUpdate.error) {
+        console.error("Daily usage update failed:", usageUpdate.error);
+      }
+    });
+
+    void persistPromise;
+
+    // サーバーが判断したフェーズ・フェーズ進行をすぐ返す。TTSはクライアント側で後追い再生する。
     return NextResponse.json({
       ...geminiResponse,
       phase_complete: shouldAdvance || geminiResponse.phase_complete,
@@ -210,7 +230,7 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("Chat API error:", err);
     // 予期しないエラーでもフォールバック返答を返す（エラー画面を出さない）
-    return NextResponse.json(GEMINI_FALLBACK);
+    return NextResponse.json(GENERIC_FALLBACK);
   }
 }
 
@@ -437,6 +457,229 @@ function getRequestElapsedSeconds(
 
 function buildProactiveInstruction(reason: string) {
   return `The student is waiting or silent. Continue the English conversation as Hana. Reason: ${reason}. Ask one easy question or guide the next lesson step. Do not mention that this is automatic.`;
+}
+
+function getFallbackResponse(phase: Phase): GeminiResponse {
+  const responses: Record<Phase, GeminiResponse> = {
+    greeting: {
+      reply: "Nice! How are you today?",
+      hint_ja: "今日はどんな気分かな？ happy / good / sleepy などで答えてみよう。",
+      emotion: "happy",
+      phase_complete: false,
+    },
+    smalltalk: {
+      reply: "Nice! What food do you like?",
+      hint_ja: "好きな食べ物を英語で言ってみよう。例: I like pizza.",
+      emotion: "happy",
+      phase_complete: false,
+    },
+    word_practice: {
+      reply: "Let's practice one word. Repeat after me: cat.",
+      hint_ja: "cat は「ねこ」だよ。まねして言ってみよう。",
+      emotion: "encouraging",
+      phase_complete: false,
+    },
+    lesson: {
+      reply: "Let's make a sentence. Say, I like cats.",
+      hint_ja: "I like cats. は「ねこが好きです。」だよ。",
+      emotion: "encouraging",
+      phase_complete: false,
+    },
+    goodbye: {
+      reply: "Great job today! What word did you learn?",
+      hint_ja: "今日覚えた英単語をひとつ言ってみよう。",
+      emotion: "celebrating",
+      phase_complete: false,
+    },
+  };
+
+  return responses[phase];
+}
+
+async function createFastChatResponse(
+  params: ChatRequest,
+  clientMessages: ChatMessage[],
+) {
+  const supabase = createAdminClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const topicWordsPromise = params.topicId
+    ? getTopicWords(supabase, params.topicId)
+    : Promise.resolve<string[]>([]);
+  const isProactive = params.mode === "proactive";
+  const geminiMessages = isProactive
+    ? [
+        ...clientMessages,
+        {
+          id: crypto.randomUUID(),
+          role: "user" as const,
+          content: buildProactiveInstruction(params.message),
+          timestamp: new Date(),
+        },
+      ]
+    : clientMessages;
+
+  let geminiResponse: GeminiResponse;
+
+  try {
+    geminiResponse = await generateReply({
+      messages: geminiMessages,
+      phase: params.phase,
+      lessonStep: params.lessonStep,
+      level: params.level,
+      topicWords: await topicWordsPromise,
+      userName: params.userName,
+    });
+  } catch {
+    geminiResponse = getFallbackResponse(params.phase);
+  }
+
+  const elapsedSeconds = getRequestElapsedSeconds(
+    params.elapsedSeconds,
+    new Date().toISOString(),
+  );
+  const totalDuration =
+    params.sessionDurationSeconds ?? 25 * 60;
+  const nextMessages = [
+    ...clientMessages,
+    {
+      id: crypto.randomUUID(),
+      role: "assistant" as const,
+      content: geminiResponse.reply,
+      hint_ja: geminiResponse.hint_ja,
+      emotion: geminiResponse.emotion,
+      timestamp: new Date(),
+    },
+  ];
+  const state: SessionState = {
+    sessionId: params.sessionId,
+    userId: "",
+    phase: params.phase,
+    lessonStep: params.lessonStep,
+    turnCount: nextMessages.filter((message) => message.role === "user").length,
+    startedAt: new Date(),
+    elapsedSeconds,
+    sessionDurationSeconds: totalDuration,
+    starsEarned: 0,
+    level: params.level,
+  };
+  const shouldAdvance = shouldAdvancePhase(
+    state,
+    geminiResponse.phase_complete,
+  );
+  const nextPhase = shouldAdvance
+    ? (getNextPhase(params.phase) ?? params.phase)
+    : params.phase;
+  const nextLessonStep = geminiResponse.lesson_step ?? params.lessonStep;
+  const isCompleted =
+    params.phase === "goodbye" && geminiResponse.phase_complete;
+
+  void persistFastChatResponse({
+    supabase,
+    today,
+    params,
+    nextMessages,
+    nextPhase,
+    nextLessonStep,
+    isCompleted,
+  });
+
+  return NextResponse.json({
+    ...geminiResponse,
+    phase_complete: shouldAdvance || geminiResponse.phase_complete,
+    next_phase: nextPhase,
+    elapsed_seconds: elapsedSeconds,
+  });
+}
+
+async function persistFastChatResponse({
+  supabase,
+  today,
+  params,
+  nextMessages,
+  nextPhase,
+  nextLessonStep,
+  isCompleted,
+}: {
+  supabase: ReturnType<typeof createAdminClient>;
+  today: string;
+  params: ChatRequest;
+  nextMessages: ChatMessage[];
+  nextPhase: Phase;
+  nextLessonStep: LessonStep;
+  isCompleted: boolean;
+}) {
+  try {
+    const usage = await getOrCreateDailyUsage(supabase, today);
+    const dailyLimit = Number(process.env.DAILY_GEMINI_LIMIT ?? 500);
+
+    if (usage.gemini_calls >= dailyLimit) {
+      console.error("Daily Gemini API limit exceeded after fast response.");
+      return;
+    }
+
+    const [sessionUpdate, usageUpdate] = await Promise.all([
+      supabase
+        .from("sessions")
+        .update({
+          messages: serializeMessages(nextMessages),
+          phase: nextPhase,
+          lesson_step: nextLessonStep,
+          status: isCompleted ? "completed" : "active",
+          completed_at: isCompleted ? new Date().toISOString() : null,
+        })
+        .eq("id", params.sessionId),
+      supabase
+        .from("daily_usage")
+        .update({ gemini_calls: usage.gemini_calls + 1 })
+        .eq("date", today),
+    ]);
+
+    if (sessionUpdate.error) {
+      console.error("Fast session update failed:", sessionUpdate.error);
+    }
+
+    if (usageUpdate.error) {
+      console.error("Fast usage update failed:", usageUpdate.error);
+    }
+  } catch (error) {
+    console.error("Fast persistence failed:", error);
+  }
+}
+
+async function createStatelessChatResponse(params: ChatRequest) {
+  try {
+    const userMessage: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content:
+        params.mode === "proactive"
+          ? buildProactiveInstruction(params.message)
+          : params.message,
+      timestamp: new Date(),
+    };
+    const geminiResponse = await generateReply({
+      messages: [userMessage],
+      phase: params.phase,
+      lessonStep: params.lessonStep,
+      level: params.level,
+      topicWords: [],
+      userName: params.userName,
+    });
+
+    return NextResponse.json({
+      ...geminiResponse,
+      next_phase: params.phase,
+      elapsed_seconds: params.elapsedSeconds ?? 0,
+    });
+  } catch (error) {
+    console.error("Stateless chat fallback failed:", error);
+
+    return NextResponse.json({
+      ...getFallbackResponse(params.phase),
+      next_phase: params.phase,
+      elapsed_seconds: params.elapsedSeconds ?? 0,
+    });
+  }
 }
 
 function isPhase(value: unknown): value is Phase {

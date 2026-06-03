@@ -52,7 +52,7 @@ export default function Home() {
   const router = useRouter();
   const [isStarting, setIsStarting] = useState<Level | null>(null);
   const [selectedDuration, setSelectedDuration] =
-    useState<LessonDurationMinutes>(25);
+    useState<LessonDurationMinutes>(5);
   const [error, setError] = useState<string | null>(null);
 
   // トップページに戻ったらセッション情報をクリア
@@ -64,6 +64,21 @@ export default function Home() {
   const startSession = async (level: Level) => {
     setIsStarting(level);
     setError(null);
+
+    // モバイルの音声自動再生ブロック対策：ユーザー操作タイミングでAudioContextをアンロック
+    try {
+      const ctx = new AudioContext();
+      await ctx.resume();
+      // 無音を短く再生してaudioを「許可済み」にする
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      void ctx.close();
+    } catch {
+      // アンロック失敗は無視
+    }
 
     try {
       const supabase = createClient();

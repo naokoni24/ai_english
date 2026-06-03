@@ -22,13 +22,6 @@ interface GenerateReplyParams {
   userName?: string;
 }
 
-const FALLBACK_RESPONSE: GeminiResponse = {
-  reply: "Can you say that again? Please speak slowly.",
-  hint_ja: "もう一度、ゆっくり言ってみてね。",
-  emotion: "encouraging",
-  phase_complete: false,
-};
-
 const VALID_EMOTIONS: Emotion[] = [
   "happy",
   "thinking",
@@ -139,14 +132,14 @@ function parseGeminiResponse(text: string, phase: Phase): GeminiResponse {
       typeof parsed.phase_complete !== "boolean"
     ) {
       console.error("[Gemini] parse validation failed:", JSON.stringify(parsed));
-      return FALLBACK_RESPONSE;
+      return getFallbackResponse(phase);
     }
 
     // 聞き返し表現を検出したら前向きな返答に置き換える
     const bannedPhrases = ["can you say that again", "please speak slowly", "speak more slowly"];
     const replyLower = parsed.reply.toLowerCase();
     if (bannedPhrases.some(phrase => replyLower.includes(phrase))) {
-      parsed.reply = "Good try! Let's keep going!";
+      return getFallbackResponse(phase);
     }
 
     const response: GeminiResponse = {
@@ -162,8 +155,45 @@ function parseGeminiResponse(text: string, phase: Phase): GeminiResponse {
 
     return response;
   } catch {
-    return FALLBACK_RESPONSE;
+    return getFallbackResponse(phase);
   }
+}
+
+function getFallbackResponse(phase: Phase): GeminiResponse {
+  const responses: Record<Phase, GeminiResponse> = {
+    greeting: {
+      reply: "Nice! How are you today?",
+      hint_ja: "今日はどんな気分かな？ happy / good / sleepy などで答えてみよう。",
+      emotion: "happy",
+      phase_complete: false,
+    },
+    smalltalk: {
+      reply: "Nice! What food do you like?",
+      hint_ja: "好きな食べ物を英語で言ってみよう。例: I like pizza.",
+      emotion: "happy",
+      phase_complete: false,
+    },
+    word_practice: {
+      reply: "Let's practice one word. Repeat after me: cat.",
+      hint_ja: "cat は「ねこ」だよ。まねして言ってみよう。",
+      emotion: "encouraging",
+      phase_complete: false,
+    },
+    lesson: {
+      reply: "Let's make a sentence. Say, I like cats.",
+      hint_ja: "I like cats. は「ねこが好きです。」だよ。",
+      emotion: "encouraging",
+      phase_complete: false,
+    },
+    goodbye: {
+      reply: "Great job today! What word did you learn?",
+      hint_ja: "今日覚えた英単語をひとつ言ってみよう。",
+      emotion: "celebrating",
+      phase_complete: false,
+    },
+  };
+
+  return responses[phase];
 }
 
 function stripCodeFence(text: string) {

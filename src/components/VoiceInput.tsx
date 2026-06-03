@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, Send } from "lucide-react";
 
 interface VoiceInputProps {
   onSend: (text: string) => Promise<void>;
   onListeningChange?: (isListening: boolean) => void;
   disabled?: boolean;
+  micDisabled?: boolean;
+  sendDisabled?: boolean;
 }
 
 type SpeechRecognitionConstructor = new () => SpeechRecognition;
@@ -45,10 +47,13 @@ export function VoiceInput({
   onSend,
   onListeningChange,
   disabled = false,
+  micDisabled,
+  sendDisabled,
 }: VoiceInputProps) {
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
   const [isSpeechActive, setIsSpeechActive] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const [volume, setVolume] = useState(0);
   const [forceTextMode, setForceTextMode] = useState(false);
   const [permissionMessage, setPermissionMessage] = useState<string | null>(
@@ -60,8 +65,11 @@ export function VoiceInput({
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const visualFrameRef = useRef<number | null>(null);
   const transcriptRef = useRef("");
+  const stopResolveRef = useRef<(() => void) | null>(null);
   const supportsSpeech = Boolean(speechRecognitionApi) && !forceTextMode;
-  const canSend = Boolean(text.trim());
+  const isMicDisabled = micDisabled ?? disabled;
+  const isSendDisabled = sendDisabled ?? disabled;
+  const canSend = Boolean(text.trim()) || isRecording;
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -78,24 +86,29 @@ export function VoiceInput({
     return () => window.clearTimeout(timeoutId);
   }, []);
 
-  const stopVoiceVisualizerFrame = () => {
+  const stopVoiceVisualizerFrame = useCallback(() => {
     if (visualFrameRef.current !== null) {
       window.cancelAnimationFrame(visualFrameRef.current);
       visualFrameRef.current = null;
     }
-  };
+  }, []);
 
-  const resetVoiceVisualizer = () => {
+  const resetVoiceVisualizer = useCallback(() => {
     stopVoiceVisualizerFrame();
     setIsSpeechActive(false);
     setVolume(0);
-  };
+  }, [stopVoiceVisualizerFrame]);
+
+  const resolveRecognitionStop = useCallback(() => {
+    stopResolveRef.current?.();
+    stopResolveRef.current = null;
+  }, []);
 
   useEffect(() => {
     return () => {
       stopVoiceVisualizerFrame();
     };
-  }, []);
+  }, [stopVoiceVisualizerFrame]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -119,10 +132,10 @@ export function VoiceInput({
     return () => {
       stopVoiceVisualizerFrame();
     };
-  }, [isRecording, isSpeechActive]);
+  }, [isRecording, isSpeechActive, stopVoiceVisualizerFrame]);
 
   const startRecording = async () => {
-    if (!speechRecognitionApi || disabled) {
+    if (!speechRecognitionApi || isMicDisabled) {
       return;
     }
 
@@ -150,18 +163,22 @@ export function VoiceInput({
         setText(transcript);
       };
       recognition.onend = () => {
+        recognitionRef.current = null;
         setIsRecording(false);
         resetVoiceVisualizer();
         onListeningChange?.(false);
+        resolveRecognitionStop();
       };
       recognition.onerror = (event) => {
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setForceTextMode(true);
           setPermissionMessage("マイク権限が拒否されました。");
         }
+        recognitionRef.current = null;
         setIsRecording(false);
         resetVoiceVisualizer();
         onListeningChange?.(false);
+        resolveRecognitionStop();
       };
       recognitionRef.current = recognition;
       setIsRecording(true);
@@ -177,17 +194,53 @@ export function VoiceInput({
     }
   };
 
-  const stopRecording = (abort = false) => {
-    if (abort) {
-      recognitionRef.current?.abort();
+  const stopRecording = useCallback((abort = false) => {
+    const recognition = recognitionRef.current;
+
+    if (recognition) {
+      if (abort) {
+        recognition.abort();
+      } else {
+        recognition.stop();
+      }
     } else {
-      recognitionRef.current?.stop();
+      resolveRecognitionStop();
     }
-    recognitionRef.current = null;
+
     setIsRecording(false);
     resetVoiceVisualizer();
     onListeningChange?.(false);
-  };
+  }, [onListeningChange, resetVoiceVisualizer, resolveRecognitionStop]);
+
+  const stopRecordingAndWaitForResult = useCallback(async () => {
+    if (!isRecording) {
+      return;
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        resolve();
+      };
+
+      stopResolveRef.current = finish;
+      stopRecording(false);
+      window.setTimeout(finish, 1200);
+    });
+  }, [isRecording, stopRecording]);
+
+  useEffect(() => {
+    if (isMicDisabled && isRecording) {
+      const timeoutId = window.setTimeout(() => stopRecording(true), 0);
+
+      return () => window.clearTimeout(timeoutId);
+    }
+  }, [isMicDisabled, isRecording, stopRecording]);
 
   const toggleRecording = () => {
     if (isRecording) {
@@ -199,16 +252,29 @@ export function VoiceInput({
   };
 
   const handleSend = async () => {
-    const nextText = (text || transcriptRef.current).trim();
+    if (isSending || isSendDisabled) {
+      return;
+    }
+
+    await stopRecordingAndWaitForResult();
+
+    const nextText = (transcriptRef.current || text).trim();
 
     if (!nextText) {
+      setPermissionMessage("もう一度、短く話してから送ってね。");
       return;
     }
 
     stopRecording(true);
     transcriptRef.current = "";
     setText("");
-    await onSend(nextText);
+    setIsSending(true);
+
+    try {
+      await onSend(nextText);
+    } finally {
+      setIsSending(false);
+    }
   };
 
   return (
@@ -219,14 +285,14 @@ export function VoiceInput({
         {supportsSpeech ? (
           <button
             type="button"
-            disabled={disabled}
+            disabled={isMicDisabled}
             onClick={toggleRecording}
             className={[
               "relative grid h-16 w-16 shrink-0 place-items-center rounded-full text-white shadow-lg transition",
               isRecording
                 ? "animate-pulse bg-red-500 ring-8 ring-red-200 after:absolute after:-right-0.5 after:-top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-emerald-400 after:ring-2 after:ring-white"
                 : "bg-rose-500 hover:bg-rose-600",
-              disabled ? "opacity-60" : "",
+              isMicDisabled ? "opacity-60" : "",
             ].join(" ")}
             aria-pressed={isRecording}
             aria-label={isRecording ? "録音を停止" : "録音を開始"}
@@ -238,7 +304,7 @@ export function VoiceInput({
         <button
           type="button"
           onClick={handleSend}
-          disabled={disabled || !canSend}
+          disabled={isSendDisabled || isSending || !canSend}
           className={[
             "grid h-12 w-12 shrink-0 place-items-center rounded-full text-white transition disabled:opacity-50",
             canSend ? "bg-sky-500 hover:bg-sky-600" : "bg-slate-300",

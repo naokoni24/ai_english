@@ -13,7 +13,7 @@ import { VrmAvatar } from "@/components/VrmAvatar";
 import { VoiceInput } from "@/components/VoiceInput";
 import { useSession } from "@/hooks/useSession";
 import { useSessionTimer } from "@/hooks/useSessionTimer";
-import type { Phase } from "@/types";
+import type { ChatMessage, Phase } from "@/types";
 
 const coachPrompts: Record<Phase, string> = {
   greeting: "まずは元気にあいさつして、名前や気分を話してみよう。",
@@ -30,10 +30,11 @@ export default function SessionPage() {
   const [visibleMainTextMessageId, setVisibleMainTextMessageId] = useState<
     string | null
   >(null);
-  const [isBowing, setIsBowing] = useState(false);
   const [isWaving, setIsWaving] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isExitDialogOpen, setIsExitDialogOpen] = useState(false);
+  const [finalGoodbyeMessage, setFinalGoodbyeMessage] =
+    useState<ChatMessage | null>(null);
   const elapsedSecondsRef = useRef(0);
   const hasStartedGoodbyeRef = useRef(false);
   const getElapsedSeconds = useCallback(() => elapsedSecondsRef.current, []);
@@ -41,13 +42,31 @@ export default function SessionPage() {
     isPaused,
     getCurrentElapsedSeconds: getElapsedSeconds,
   });
+  const {
+    forceGoodbye,
+    isListening: sessionIsListening,
+    isLoading: sessionIsLoading,
+    isSpeaking: sessionIsSpeaking,
+  } = session;
+  const handleSessionTimeout = useCallback(() => {
+    if (sessionIsLoading || sessionIsSpeaking || sessionIsListening) {
+      return;
+    }
+
+    forceGoodbye();
+  }, [
+    forceGoodbye,
+    sessionIsListening,
+    sessionIsLoading,
+    sessionIsSpeaking,
+  ]);
   const timer = useSessionTimer({
     startedAt: session.state.startedAt,
     phase: session.state.phase,
     level: session.state.level,
     totalDurationSeconds: session.state.sessionDurationSeconds,
     isPaused,
-    onTimeout: session.forceGoodbye,
+    onTimeout: handleSessionTimeout,
   });
 
   useEffect(() => {
@@ -69,36 +88,35 @@ export default function SessionPage() {
     hasStartedGoodbyeRef.current = true;
     let isCancelled = false;
 
-    // お辞儀→挨拶音声→画面遷移
     const goodbyeText = "Great job today! See you next time! Bye bye!";
-    const bowTimer = window.setTimeout(() => setIsBowing(true), 0);
+    const goodbyeMessage: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "assistant",
+      content: goodbyeText,
+      hint_ja: "今日もよくがんばったね。また話そうね。",
+      emotion: "celebrating",
+      timestamp: new Date(),
+    };
 
-    const voiceTimer = window.setTimeout(() => {
-      void (async () => {
-        setIsWaving(true);
+    setFinalGoodbyeMessage(goodbyeMessage);
+    setVisibleMainTextMessageId(goodbyeMessage.id);
+    setIsWaving(true);
 
-        try {
-          await playGoodbyeVoice(goodbyeText);
-        } finally {
-          setIsWaving(false);
-        }
+    void (async () => {
+      try {
+        await playGoodbyeVoice(goodbyeText);
+      } finally {
+        await wait(3000);
+        setIsWaving(false);
+      }
 
-        if (isCancelled) {
-          return;
-        }
-
-        await wait(650);
-
-        if (!isCancelled) {
-          router.push(`/result/${params.id}`);
-        }
-      })();
-    }, 800); // お辞儀開始から少し待って喋る
+      if (!isCancelled) {
+        router.push(`/result/${params.id}`);
+      }
+    })();
 
     return () => {
       isCancelled = true;
-      window.clearTimeout(bowTimer);
-      window.clearTimeout(voiceTimer);
       setIsWaving(false);
     };
   }, [
@@ -110,13 +128,15 @@ export default function SessionPage() {
     session.isSpeaking,
   ]);
 
-  const latestAssistantMessage = [...session.messages]
+  const latestAssistantMessage = finalGoodbyeMessage ?? [...session.messages]
     .reverse()
     .find((message) => message.role === "assistant");
   const latestUserMessage = [...session.messages]
     .reverse()
     .find((message) => message.role === "user");
-  const recentMessages = session.messages.slice(-6);
+  const recentMessages = finalGoodbyeMessage
+    ? [...session.messages, finalGoodbyeMessage].slice(-6)
+    : session.messages.slice(-6);
   const isMainTextVisible =
     visibleMainTextMessageId !== null &&
     visibleMainTextMessageId === latestAssistantMessage?.id;
@@ -168,12 +188,19 @@ export default function SessionPage() {
 
       <section className="relative h-[calc(100vh-4rem)] min-h-[650px] overflow-hidden bg-gradient-to-b from-[#a8d8ea] via-[#c8e6c9] to-[#558b2f] pb-32">
         {isPaused ? (
-          <div className="absolute inset-0 z-30 grid place-items-center bg-slate-950/20 px-4 backdrop-blur-[2px]">
+          <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/20 px-4 pt-16 backdrop-blur-[2px]">
             <div className="rounded-[8px] bg-white/94 px-8 py-6 text-center shadow-2xl ring-2 ring-white/80">
               <p className="text-3xl font-black text-[#8b5f7c]">一時停止中</p>
               <p className="mt-2 text-sm font-bold text-slate-500">
-                休憩が終わったら「再開」を押してね。
+                準備できたら「再開」を押してね。
               </p>
+              <button
+                type="button"
+                onClick={() => setIsPaused(false)}
+                className="mt-5 inline-flex h-12 items-center justify-center rounded-full bg-emerald-500 px-8 text-base font-black text-white shadow-lg transition hover:bg-emerald-600"
+              >
+                再開
+              </button>
             </div>
           </div>
         ) : null}
@@ -231,7 +258,6 @@ export default function SessionPage() {
             mouthShape={session.mouthShape}
             isSpeaking={session.isSpeaking}
             isListening={session.isListening}
-            isBowing={isBowing}
             isWaving={isWaving}
             size={520}
           />
@@ -282,13 +308,11 @@ export default function SessionPage() {
               <p className="mb-1 text-xs font-black text-[#8b5f7c] sm:text-sm">
                 はりねずみくん
               </p>
-              <p className="min-h-14 rounded-[8px] bg-white/60 px-3 py-2 text-xl font-black leading-relaxed text-slate-950 sm:min-h-[4.5rem] sm:px-4 sm:py-3 sm:text-3xl">
-                {!latestAssistantMessage
-                  ? "..." // メッセージ待機中
-                  : isMainTextVisible
-                    ? latestAssistantMessage.content
-                    : "🔊 音声を聞いてね！"}
-              </p>
+              {isMainTextVisible && latestAssistantMessage ? (
+                <p className="min-h-14 rounded-[8px] bg-white/60 px-3 py-2 text-xl font-black leading-relaxed text-slate-950 sm:min-h-[4.5rem] sm:px-4 sm:py-3 sm:text-3xl">
+                  {latestAssistantMessage.content}
+                </p>
+              ) : null}
               {isMainTextVisible && latestAssistantMessage?.hint_ja ? (
                 <p className="mt-2 rounded-[8px] bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">
                   {latestAssistantMessage.hint_ja}
@@ -337,7 +361,8 @@ export default function SessionPage() {
       <VoiceInput
         onSend={session.sendMessage}
         onListeningChange={session.setListening}
-        disabled={session.isLoading || session.isSpeaking || isPaused}
+        micDisabled={session.isLoading || session.isSpeaking || isPaused}
+        sendDisabled={session.isLoading || isPaused}
       />
     </main>
   );
@@ -360,12 +385,28 @@ async function playGoodbyeVoice(text: string) {
     const blob = await res.blob();
     audioUrl = URL.createObjectURL(blob);
     const audio = new Audio(audioUrl);
+    audio.preload = "auto";
 
-    await new Promise<void>((resolve) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
+    const played = await new Promise<boolean>((resolve) => {
+      const timeoutId = window.setTimeout(() => resolve(false), 7000);
+
+      audio.onended = () => {
+        window.clearTimeout(timeoutId);
+        resolve(true);
+      };
+      audio.onerror = () => {
+        window.clearTimeout(timeoutId);
+        resolve(false);
+      };
+      audio.play().catch(() => {
+        window.clearTimeout(timeoutId);
+        resolve(false);
+      });
     });
+
+    if (!played) {
+      await playBrowserGoodbyeVoice(text);
+    }
   } catch {
     await playBrowserGoodbyeVoice(text);
   } finally {
@@ -388,8 +429,14 @@ async function playBrowserGoodbyeVoice(text: string) {
       utterance.lang = "en-US";
       utterance.rate = 0.75;
       utterance.pitch = 1.1;
-      utterance.onend = () => resolve();
-      utterance.onerror = () => resolve();
+      const timeoutId = window.setTimeout(resolve, 7000);
+      const finish = () => {
+        window.clearTimeout(timeoutId);
+        resolve();
+      };
+
+      utterance.onend = finish;
+      utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
     } catch {
       resolve();

@@ -17,7 +17,6 @@ interface VrmAvatarProps {
   mouthShape: MouthShape;
   isSpeaking: boolean;
   isListening: boolean;
-  isBowing?: boolean;
   isWaving?: boolean;
   size?: number;
 }
@@ -71,7 +70,6 @@ export function VrmAvatar({
   mouthShape,
   isSpeaking,
   isListening,
-  isBowing = false,
   isWaving = false,
   size,
 }: VrmAvatarProps) {
@@ -98,7 +96,6 @@ export function VrmAvatar({
     spinY: 0, // 全体回転（スピン）
   });
   const spinStartRef = useRef<number | null>(null); // スピン開始時刻
-  const bowStartRef = useRef<number | null>(null);
   const { eyeState } = useBlink(isSpeaking);
   const latestState = useRef({
     emotion,
@@ -106,7 +103,6 @@ export function VrmAvatar({
     eyeState,
     isListening,
     isSpeaking,
-    isBowing,
     isWaving,
   });
   const [hasLoadError, setHasLoadError] = useState(false);
@@ -118,10 +114,9 @@ export function VrmAvatar({
       eyeState,
       isListening,
       isSpeaking,
-      isBowing,
       isWaving,
     };
-  }, [emotion, eyeState, isBowing, isListening, isSpeaking, isWaving, mouthShape]);
+  }, [emotion, eyeState, isListening, isSpeaking, isWaving, mouthShape]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -241,20 +236,14 @@ export function VrmAvatar({
 
         applyRelaxedPose(vrm);
 
-        const { emotion, isSpeaking, isListening, isBowing, isWaving } =
+        const { emotion, isSpeaking, isListening, isWaving } =
           latestState.current;
         const isCelebrating = emotion === "celebrating";
 
-        if (isBowing && bowStartRef.current === null) {
-          bowStartRef.current = currentFrameTime;
-        } else if (!isBowing) {
-          bowStartRef.current = null;
-        }
-
         // celebrating 開始時にスピン開始
-        if (isCelebrating && !isBowing && spinStartRef.current === null) {
+        if (isCelebrating && spinStartRef.current === null) {
           spinStartRef.current = currentFrameTime;
-        } else if (!isCelebrating || isBowing) {
+        } else if (!isCelebrating) {
           spinStartRef.current = null;
         }
 
@@ -280,14 +269,14 @@ export function VrmAvatar({
         const naturalNod = Math.sin(t * 0.95 + 0.4) * 0.004;
 
         const breathDepth = isSpeaking ? 0.022 : 0.018;
-        const tgtHipsY    = isSpeaking
+        let tgtHipsY    = isSpeaking
           ? Math.sin(t * 2.5) * breathDepth
           : bounce * 0.018 + 0.004;                   // idleの軽い呼吸
-        const tgtHipsZ    = isSpeaking ? Math.sin(t * 0.8) * 0.05 : sway * 0.035;
-        const tgtHipsRotY = isSpeaking ? Math.sin(t * 0.4) * 0.09 : sway * 0.055;
-        const tgtSpineZ   = isSpeaking ? Math.sin(t * 0.9 + 0.5) * 0.05 : sway * -0.025;
-        const tgtSpineY   = isSpeaking ? Math.sin(t * 0.4 + 0.3) * 0.07 : Math.sin(beat * 0.5 + 0.3) * 0.025;
-        const tgtSpineX   = isSpeaking ? Math.sin(t * 0.65) * 0.025 : bounce * 0.012;
+        const tgtHipsZ = isSpeaking ? Math.sin(t * 0.8) * 0.05 : sway * 0.035;
+        let tgtHipsRotY = isSpeaking ? Math.sin(t * 0.4) * 0.09 : sway * 0.055;
+        let tgtSpineZ = isSpeaking ? Math.sin(t * 0.9 + 0.5) * 0.05 : sway * -0.025;
+        const tgtSpineY = isSpeaking ? Math.sin(t * 0.4 + 0.3) * 0.07 : Math.sin(beat * 0.5 + 0.3) * 0.025;
+        const tgtSpineX = isSpeaking ? Math.sin(t * 0.65) * 0.025 : bounce * 0.012;
 
         let tgtHeadX = 0, tgtHeadY = 0, tgtHeadZ = 0;
         if (isListening) {
@@ -405,6 +394,29 @@ export function VrmAvatar({
         tgtLHandZ += naturalSway * 1.4;
         tgtRHandZ -= naturalSway * 1.4;
 
+        if (isWaving) {
+          const wave = Math.sin(t * 8.5);
+          const waveBounce = Math.abs(Math.sin(t * 4.2));
+
+          tgtHipsY += waveBounce * 0.014;
+          tgtHipsRotY += Math.sin(t * 2.4) * 0.045;
+          tgtSpineZ += Math.sin(t * 2.0) * 0.035;
+          tgtHeadZ += Math.sin(t * 3.2) * 0.055;
+          tgtHeadY += Math.sin(t * 2.1) * 0.08;
+          tgtLArmZ = Math.PI * 0.16 + Math.sin(t * 1.7) * 0.08;
+          tgtLArmX = -0.12 + Math.sin(t * 1.5) * 0.05;
+          tgtLElbowZ = Math.PI * 0.08;
+          tgtLElbowX = 0.04;
+          tgtLHandX = Math.sin(t * 2.5) * 0.12;
+          tgtLHandZ = Math.sin(t * 2.0) * 0.10;
+          tgtRArmZ = -Math.PI * 0.10 + wave * 0.10;
+          tgtRArmX = -0.92 + Math.sin(t * 3.0) * 0.06;
+          tgtRElbowZ = -Math.PI * 0.05 + wave * 0.24;
+          tgtRElbowX = 0.78 + Math.abs(wave) * 0.12;
+          tgtRHandX = wave * 0.45;
+          tgtRHandZ = wave * 0.55;
+        }
+
         s.hipsY    = THREE.MathUtils.lerp(s.hipsY,    tgtHipsY,    sp * 2);
         s.hipsZ    = THREE.MathUtils.lerp(s.hipsZ,    tgtHipsZ,    sp);
         s.hipsRotY = THREE.MathUtils.lerp(s.hipsRotY, tgtHipsRotY, sp);
@@ -432,101 +444,6 @@ export function VrmAvatar({
         s.rLegX    = THREE.MathUtils.lerp(s.rLegX,    tgtRLegX,    sp * 3);
         s.lKneeX   = THREE.MathUtils.lerp(s.lKneeX,   tgtLKneeX,   sp * 3);
         s.rKneeX   = THREE.MathUtils.lerp(s.rKneeX,   tgtRKneeX,   sp * 3);
-
-        // お辞儀：胴体を先に、頭を少し遅らせて浅く倒す。
-        if (isBowing) {
-          const elapsed = bowStartRef.current !== null
-            ? (currentFrameTime - bowStartRef.current) / 1000
-            : 0;
-          const bodyBowProgress = THREE.MathUtils.smoothstep(
-            Math.min(elapsed / 1.05, 1),
-            0,
-            1,
-          );
-          const headBowProgress = THREE.MathUtils.smoothstep(
-            Math.min(Math.max((elapsed - 0.16) / 0.86, 0), 1),
-            0,
-            1,
-          );
-          const settle = Math.sin(Math.min(elapsed, 1.2) * Math.PI) * 0.012;
-          const holdProgress = Math.min(elapsed / 1.2, 1);
-          const breath = Math.sin(t * 1.4) * 0.006 * holdProgress;
-          const microSway = Math.sin(t * 0.9) * 0.006 * holdProgress;
-          const armSway = Math.sin(t * 1.1 + 0.4) * 0.008 * holdProgress;
-          const handSway = Math.sin(t * 1.35 + 0.2) * 0.018 * holdProgress;
-          const wave = isWaving ? Math.sin(t * 7.5) : 0;
-
-          if (vrm.scene) {
-            vrm.scene.rotation.y = FRONT_ROTATION_Y;
-          }
-
-          if (spine) {
-            spine.rotation.x = -0.22 * bodyBowProgress - settle;
-            spine.rotation.y = 0;
-            spine.rotation.z = microSway;
-          }
-
-          if (head) {
-            head.rotation.x = -0.18 * headBowProgress + breath * 0.8;
-            head.rotation.y = microSway * 0.8;
-            head.rotation.z = microSway * 0.7;
-          }
-
-          if (chest) {
-            chest.rotation.x = -0.14 * bodyBowProgress + breath;
-            chest.rotation.y = 0;
-            chest.rotation.z = microSway * 0.6;
-          }
-
-          if (hips) {
-            hips.position.y = -0.012 * bodyBowProgress + breath * 0.4;
-            hips.rotation.y = 0;
-            hips.rotation.z = 0;
-          }
-
-          if (leftUpperArm) {
-            leftUpperArm.rotation.x = 0.04 * bodyBowProgress;
-            leftUpperArm.rotation.z = Math.PI * 0.05 * bodyBowProgress + armSway;
-          }
-
-          if (rightUpperArm) {
-            rightUpperArm.rotation.x = isWaving
-              ? -0.42 + wave * 0.035
-              : 0.04 * bodyBowProgress;
-            rightUpperArm.rotation.z = isWaving
-              ? -Math.PI * 0.17 + wave * 0.11
-              : -Math.PI * 0.05 * bodyBowProgress - armSway;
-          }
-
-          if (leftLowerArm) {
-            leftLowerArm.rotation.x = 0.03 * bodyBowProgress;
-            leftLowerArm.rotation.z = Math.PI * 0.025 * bodyBowProgress;
-          }
-
-          if (rightLowerArm) {
-            rightLowerArm.rotation.x = isWaving
-              ? 0.52 + Math.abs(wave) * 0.08
-              : 0.03 * bodyBowProgress;
-            rightLowerArm.rotation.z = isWaving
-              ? -Math.PI * 0.18 + wave * 0.24
-              : -Math.PI * 0.025 * bodyBowProgress;
-          }
-
-          if (leftHand) {
-            leftHand.rotation.x = handSway * 0.5;
-            leftHand.rotation.z = handSway;
-          }
-
-          if (rightHand) {
-            rightHand.rotation.x = isWaving ? wave * 0.35 : handSway * 0.5;
-            rightHand.rotation.z = isWaving ? wave * 0.42 : -handSway;
-          }
-
-          vrm.update(delta);
-          renderer.render(scene, camera);
-          frameRef.current = window.requestAnimationFrame(render);
-          return;
-        }
 
         // スピン中でなければ向きをリセット
         if (spinElapsed >= 1.0 && vrm.scene) {
