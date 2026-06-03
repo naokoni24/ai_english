@@ -215,7 +215,7 @@ export function useSession(
         // iOSではAudio要素を再利用してsrc変更する方が確実
         if (!unlockedAudioRef.current) {
           unlockedAudioRef.current = new Audio();
-          unlockedAudioRef.current.playsInline = true;
+          unlockedAudioRef.current.setAttribute("playsinline", "");
         }
         const audio = unlockedAudioRef.current;
         audio.src = audioUrl;
