@@ -22,7 +22,7 @@ interface VrmAvatarProps {
   size?: number;
 }
 
-const AVATAR_HEIGHT = 420;
+const AVATAR_HEIGHT = 500;
 const HEAD_TARGET_Y = 0.85;
 const VRM_MODEL_PATH = "/avatar/hedgehog.vrm";
 const FRONT_ROTATION_Y = Math.PI;

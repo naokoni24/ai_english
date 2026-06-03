@@ -233,7 +233,7 @@ export default function SessionPage() {
             isListening={session.isListening}
             isBowing={isBowing}
             isWaving={isWaving}
-            size={420}
+            size={520}
           />
         </div>
 
@@ -265,7 +265,7 @@ export default function SessionPage() {
           ) : null}
         </div>
 
-        <div className="absolute inset-x-0 bottom-24 top-[62vh] mx-auto max-w-none overflow-y-auto px-3 pb-3 pt-2 sm:top-[58vh] sm:px-6 sm:pb-7 sm:pt-5">
+        <div className="absolute inset-x-0 bottom-20 top-[65vh] mx-auto max-w-none overflow-y-auto px-3 pb-2 pt-2 sm:top-[62vh] sm:px-6 sm:pb-4 sm:pt-3">
           <div className="mx-auto max-w-3xl rounded-[8px] bg-[#fffaf7]/96 p-3 shadow-2xl ring-2 ring-white/80 backdrop-blur-md sm:p-5">
           <div className="mb-2 flex flex-wrap items-center gap-2 sm:mb-3">
             <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-xs font-black text-rose-700 sm:px-3 sm:text-sm">
