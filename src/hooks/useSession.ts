@@ -556,6 +556,8 @@ export function useSession(
           return {
             ...current,
             lessonStep: geminiResponse.lesson_step ?? current.lessonStep,
+            // [START]レスポンス時（最初のメッセージ）にタイマーをリセット
+            ...(reason === "[START]" ? { startedAt: new Date(), elapsedSeconds: 0 } : {}),
           };
         });
         window.setTimeout(() => {

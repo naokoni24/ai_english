@@ -73,7 +73,10 @@ export async function POST(request: Request) {
       };
       const startPersistPromise = supabaseStart
         .from("sessions")
-        .update({ messages: serializeMessages([greetingMessage]) })
+        .update({
+          messages: serializeMessages([greetingMessage]),
+          started_at: new Date().toISOString(), // 挨拶時点をスタートとする
+        })
         .eq("id", params.sessionId)
         .then(({ error }) => {
           if (error) {
