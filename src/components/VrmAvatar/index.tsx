@@ -395,25 +395,28 @@ export function VrmAvatar({
         tgtRHandZ -= naturalSway * 1.4;
 
         if (isWaving) {
-          const wave = Math.sin(t * 8.5);
-          const waveBounce = Math.abs(Math.sin(t * 4.2));
+          // 速い手振り（bye-bye らしく）
+          const wave = Math.sin(t * 10.0); // 速い振り
+          const bounce = Math.abs(Math.sin(t * 3.0));
 
-          tgtHipsY += waveBounce * 0.014;
-          tgtHipsRotY += Math.sin(t * 2.4) * 0.045;
-          tgtSpineZ += Math.sin(t * 2.0) * 0.035;
-          tgtHeadZ += Math.sin(t * 3.2) * 0.055;
-          tgtHeadY += Math.sin(t * 2.1) * 0.08;
-          tgtLArmZ = Math.PI * 0.16 + Math.sin(t * 1.7) * 0.08;
-          tgtLArmX = -0.12 + Math.sin(t * 1.5) * 0.05;
-          tgtLElbowZ = Math.PI * 0.08;
-          tgtLElbowX = 0.04;
-          tgtLHandX = Math.sin(t * 2.5) * 0.12;
-          tgtLHandZ = Math.sin(t * 2.0) * 0.10;
-          tgtRArmZ = -Math.PI * 0.10 + wave * 0.10;
-          tgtRArmX = -0.92 + Math.sin(t * 3.0) * 0.06;
-          tgtRElbowZ = -Math.PI * 0.05 + wave * 0.24;
-          tgtRElbowX = 0.78 + Math.abs(wave) * 0.12;
-          tgtRHandX = wave * 0.45;
+          // 体も少し弾む
+          tgtHipsY += bounce * 0.018;
+          tgtSpineZ += Math.sin(t * 1.8) * 0.03;
+          // 頭も小さく振る
+          tgtHeadZ += Math.sin(t * 2.5) * 0.06;
+          tgtHeadY += Math.sin(t * 1.5) * 0.06;
+          // 右腕をしっかり上げて大きく振る
+          tgtRArmZ = -Math.PI * 0.05;          // ほぼ真上
+          tgtRArmX = -1.1 + Math.sin(t * 1.0) * 0.05; // 高く上げる
+          tgtRElbowZ = -Math.PI * 0.12;
+          tgtRElbowX = 0.6;
+          tgtRHandX = wave * 0.65;             // 手首を大きく左右に振る
+          tgtRHandZ = Math.sin(t * 10.0 + 0.5) * 0.35;
+          // 左腕は自然に少し上げる
+          tgtLArmZ = Math.PI * 0.22;
+          tgtLArmX = -0.08;
+          tgtLElbowZ = Math.PI * 0.10;
+          tgtLHandX = Math.sin(t * 3.0) * 0.08;
           tgtRHandZ = wave * 0.55;
         }
 
