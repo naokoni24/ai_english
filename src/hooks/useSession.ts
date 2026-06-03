@@ -563,7 +563,7 @@ export function useSession(
     }
 
     const timeoutId = window.setTimeout(() => {
-      void continueConversation("Start the session warmly.");
+      void continueConversation("[START]");
     }, 800);
 
     return () => window.clearTimeout(timeoutId);

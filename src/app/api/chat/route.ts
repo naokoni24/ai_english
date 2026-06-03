@@ -41,7 +41,11 @@ export async function POST(request: Request) {
 
     const params = body as ChatRequest;
 
+    // [START] はセッション開始の内部コマンド - フォールバック判定をスキップ
+    const isStartCommand = params.message === "[START]";
+
     if (
+      !isStartCommand &&
       (params.mode ?? "user") === "user" &&
       shouldUseFallbackForInput(params.message)
     ) {

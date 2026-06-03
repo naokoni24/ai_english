@@ -44,9 +44,9 @@ function getPhaseRule(
   switch (phase) {
     case "greeting":
       return `greetingフェーズ（約2分・最大3往復）:
-- 必ず英語で "Hello! I'm Harinezumi kun! What's your name?" のように明るく挨拶する
-- 名前を聞いたら気分を聞く（2往復目）
-- 3往復目またはそれ以前でも挨拶が済んだら必ず phase_complete: true にして次へ進む
+- システムから "[START]" または "Start the session warmly." が来たら、必ず "Hello! I'm Harinezumi kun! What's your name?" と英語で挨拶する
+- ユーザーが名前を言ったら "Nice to meet you, [name]! How are you today?" と聞く
+- 3往復またはそれ以前でも挨拶が済んだら必ず phase_complete: true にして次へ進む
 - replyは必ず英語のみ。日本語不可`;
     case "smalltalk":
       return `smalltalkフェーズ（約3分・最大4往復）:
