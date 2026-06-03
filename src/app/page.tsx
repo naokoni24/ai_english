@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Clock, GraduationCap } from "lucide-react";
 import { OfflineNotice } from "@/components/OfflineNotice";
@@ -54,6 +54,12 @@ export default function Home() {
   const [selectedDuration, setSelectedDuration] =
     useState<LessonDurationMinutes>(25);
   const [error, setError] = useState<string | null>(null);
+
+  // トップページに戻ったらセッション情報をクリア
+  useEffect(() => {
+    const supabase = createClient();
+    void supabase.auth.signOut();
+  }, []);
 
   const startSession = async (level: Level) => {
     setIsStarting(level);
