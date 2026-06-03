@@ -185,28 +185,22 @@ export async function POST(request: Request) {
     const isCompleted =
       params.phase === "goodbye" && geminiResponse.phase_complete;
 
-    const { error: updateError } = await supabase
-      .from("sessions")
-      .update({
+    // Supabase保存とusage更新はレスポンス返却後に非同期実行（レスポンス速度優先）
+    void Promise.all([
+      supabase.from("sessions").update({
         messages: serializeMessages(nextMessages),
         phase: nextPhase,
         lesson_step: nextLessonStep,
         status: isCompleted ? "completed" : "active",
         completed_at: isCompleted ? new Date().toISOString() : null,
-      })
-      .eq("id", params.sessionId);
+      }).eq("id", params.sessionId)
+        .then(({ error }) => { if (error) console.error("Session update failed:", error); }),
+      supabase.from("daily_usage")
+        .update({ gemini_calls: usage.gemini_calls + 1 })
+        .eq("date", today),
+    ]);
 
-    // セッション更新失敗してもGemini返答は返す（会話を止めない）
-    if (updateError) {
-      console.error("Session update failed (non-fatal):", updateError);
-    }
-
-    await supabase
-      .from("daily_usage")
-      .update({ gemini_calls: usage.gemini_calls + 1 })
-      .eq("date", today);
-
-    // サーバーが判断したフェーズ・フェーズ進行をクライアントに返す
+    // サーバーが判断したフェーズ・フェーズ進行をクライアントに返す（Supabase保存を待たず即返却）
     return NextResponse.json({
       ...geminiResponse,
       phase_complete: shouldAdvance || geminiResponse.phase_complete,
