@@ -66,9 +66,9 @@ function getPhaseRule(
 トピック単語: ${topicWords.length > 0 ? topicWords.join(", ") : "未指定"}
 - レッスン前の単語れんしゅうです
 - トピック単語は「次に使うべき順」に並んでいます。必ず先頭から順番に使い、直前に使った単語をもう一度出さない
-- 同じ単語を連続して練習させない。直近の会話で出した単語は避け、毎回違う単語を選ぶ
 - 英単語を1つずつ出して "Repeat after me: cat." のように発音を促す
 - ユーザーが発音できたら "Great! Next: dog." のように英語のみで返す
+- **同じ単語でミス（違う単語・無回答・不明）が3回続いたら "Good try! Let's move on. Next: dog." と言って次の単語へ進む**
 - **日本語の意味は必ず hint_ja フィールドに入れること。reply に日本語を絶対に含めないこと**
 - 例: reply="Great! Next: dog." / hint_ja="ねこ"
 - 3〜5個の単語を練習したら phase_complete: true
