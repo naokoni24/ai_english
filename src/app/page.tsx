@@ -61,22 +61,19 @@ export default function Home() {
 
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      const activeUser =
-        user ??
-        (
-          await supabase.auth.signInAnonymously({
-            options: {
-              data: {
-                display_name: "Guest",
-                level,
-                avatar_name: "hana",
-              },
-            },
-          })
-        ).data.user;
+
+      // 毎回サインアウトして新規セッションを保証
+      await supabase.auth.signOut();
+
+      const { data: { user: activeUser } } = await supabase.auth.signInAnonymously({
+        options: {
+          data: {
+            display_name: "Guest",
+            level,
+            avatar_name: "hana",
+          },
+        },
+      });
 
       if (!activeUser) {
         throw new Error("匿名ログインを開始できませんでした。");
