@@ -1,5 +1,10 @@
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import {
+  createAdminClient,
+  getOrCreateDailyUsage,
+  getTodayKey,
+  type AdminClient,
+} from "@/lib/dailyUsage";
 import { generateReply } from "@/lib/gemini";
 import { getNextPhase, shouldAdvancePhase } from "@/lib/sessionTimeline";
 import type {
@@ -102,7 +107,7 @@ export async function POST(request: Request) {
     }
 
     const supabase = createAdminClient();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getTodayKey();
     const dailyLimit = Number(process.env.DAILY_GEMINI_LIMIT ?? 500);
 
     const { data: session, error: sessionError } = await supabase
@@ -237,45 +242,8 @@ export async function POST(request: Request) {
   }
 }
 
-function createAdminClient() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error("Supabase admin environment variables are not configured.");
-  }
-
-  return createSupabaseClient(supabaseUrl, serviceRoleKey, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-    },
-  });
-}
-
-async function getOrCreateDailyUsage(
-  supabase: ReturnType<typeof createAdminClient>,
-  date: string,
-) {
-  await supabase
-    .from("daily_usage")
-    .upsert({ date }, { onConflict: "date", ignoreDuplicates: true });
-
-  const { data, error } = await supabase
-    .from("daily_usage")
-    .select("gemini_calls")
-    .eq("date", date)
-    .single();
-
-  if (error || !data) {
-    throw new Error("Failed to load daily usage.");
-  }
-
-  return data;
-}
-
 async function getTopicWords(
-  supabase: ReturnType<typeof createAdminClient>,
+  supabase: AdminClient,
   topicId?: string | null,
 ) {
   if (!topicId) {
@@ -504,7 +472,7 @@ async function createFastChatResponse(
   clientMessages: ChatMessage[],
 ) {
   const supabase = createAdminClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getTodayKey();
   const topicWordsPromise = params.topicId
     ? getTopicWords(supabase, params.topicId)
     : Promise.resolve<string[]>([]);
@@ -603,7 +571,7 @@ async function persistFastChatResponse({
   nextLessonStep,
   isCompleted,
 }: {
-  supabase: ReturnType<typeof createAdminClient>;
+  supabase: AdminClient;
   today: string;
   params: ChatRequest;
   nextMessages: ChatMessage[];

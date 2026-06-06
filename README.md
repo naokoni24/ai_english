@@ -34,6 +34,7 @@ AZURE_SPEECH_KEY=your_azure_speech_key
 AZURE_SPEECH_REGION=japaneast
 NEXT_PUBLIC_APP_LEVEL=elementary
 DAILY_GEMINI_LIMIT=500
+DAILY_AZURE_TTS_LIMIT=50
 ```
 
 ## マイグレーション
@@ -102,6 +103,7 @@ npm run build
    - `AZURE_SPEECH_REGION`
    - `NEXT_PUBLIC_APP_LEVEL`
    - `DAILY_GEMINI_LIMIT`
+   - `DAILY_AZURE_TTS_LIMIT`
 3. Deployを実行します。
 4. デプロイ後のVercelドメインを控えます。
 5. Supabase Dashboard > Authentication > URL Configurationで以下を設定します。
