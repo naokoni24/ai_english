@@ -31,5 +31,7 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // 静的アセットとメタデータファイルは除外
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|avatar/).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|apple-icon.png|apple-touch-icon.png|avatar/).*)",
+  ],
 };
